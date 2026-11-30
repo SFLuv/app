@@ -58,7 +58,7 @@
       "address": "0x4e346660F66a21c34B5099Ada74cC34d91C4886e",
       "priority": 1,
       "needs_gas": true,
-      "min_celo": 1.0,
+      "min_celo": 5.0,
       "top_up_to_celo": 6.0,
       "auto_top_up": true,
       "notes": "The only account that needs CELO once our own wallets are sponsored, and the only one a person has to top up. First in line, always. Pays gas for every sponsored user transaction, so customer payments to merchants all stop together when it is empty - this is the account whose exhaustion stopped payments with no warning. It is the paymaster contract's sponsor() and belongs to Citizen Wallet, not us: we cannot sign for it, but it is an EOA and anyone may fund it. At roughly 0.03 CELO a transaction, the 1 CELO floor is about thirty transactions of warning and the 6 CELO target about two hundred."
