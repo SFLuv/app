@@ -166,6 +166,9 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 	}
 
 	userDid := utils.GetDid(r)
+	// An anonymous attempt is recorded once its waivers (if any) check out, so
+	// someone fixing a missed box on a waiver is not locked out of signing up.
+	recordAttempt, attemptIP := false, ""
 	// Portal (anonymous) signups must confirm by email; an authenticated signup
 	// is already tied to an account, so it is confirmed on the spot.
 	params := &db.VolunteerSignupParams{EventId: eventId, Source: "web", RequireConfirmation: true}
@@ -214,9 +217,8 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 			writeSignupError(w, http.StatusTooManyRequests, "rate_limited", "Too many signups just now. Please try again shortly.")
 			return
 		}
-		if err := s.db.RecordSignupAttempt(r.Context(), ip, params.Email); err != nil {
-			fmt.Printf("error recording signup attempt: %s\n", err)
-		}
+		recordAttempt = true
+		attemptIP = ip
 	}
 
 	// Waivers come before the spot is taken: the signup is refused outright
@@ -240,6 +242,12 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		if len(required) > 0 {
+			// Waiver attempts are rate limited on their own, the same way as
+			// signing on the Forms page.
+			if !siteSignAttemptLimiter.allow(clientIPForRateLimit(r), time.Now()) {
+				writeSignupError(w, http.StatusTooManyRequests, "rate_limited", "Too many signups just now. Please try again shortly.")
+				return
+			}
 			who := signerIdentity{userId: params.UserId, email: params.Email, ip: clientIPForRateLimit(r), ua: r.UserAgent()}
 			var problem *waiverProblem
 			signed, problem = s.prepareWaiverSignatures(r.Context(), eventRow, required, req.WaiverSignatures, who, req.WaiverSignatures == nil && userDid != nil)
@@ -248,6 +256,12 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 				return
 			}
 			params.Id = uuid.NewString()
+		}
+	}
+
+	if recordAttempt {
+		if err := s.db.RecordSignupAttempt(r.Context(), attemptIP, params.Email); err != nil {
+			fmt.Printf("error recording signup attempt: %s\n", err)
 		}
 	}
 
