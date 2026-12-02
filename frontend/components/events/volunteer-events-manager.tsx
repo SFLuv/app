@@ -966,6 +966,12 @@ export function VolunteerEventsManager({
                       )}
                     </div>
                   )}
+                  {(openEvent.waivers?.length ?? 0) > 0 && (
+                    <div className="col-span-2">
+                      <div className="text-xs text-muted-foreground">Waivers to sign at sign-up</div>
+                      <div>{openEvent.waivers!.map((waiver) => waiver.title).join(", ")}</div>
+                    </div>
+                  )}
                   {openEvent.recurrence?.summary && (
                     <div className="col-span-2">
                       <div className="text-xs text-muted-foreground">Repeats</div>

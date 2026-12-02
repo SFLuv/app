@@ -14,7 +14,7 @@ import { SfluvQRCode, type SfluvQRCodeHandle } from "@/components/ui/sfluv-qr-co
 import { useAuthFetch } from "./use-auth-fetch"
 import { useNotice } from "./notice"
 import { formatWhen, formPublicUrl, jsonBody, siteFetch } from "@/lib/site-admin"
-import type { SiteFormSummary } from "@/types/site"
+import type { SiteFormDetail, SiteFormSummary } from "@/types/site"
 import { FormEditor } from "./form-editor"
 import { FormSignatures } from "./form-signatures"
 
@@ -79,27 +79,31 @@ export function FormsEditor() {
   }
 
   const close = async (form: SiteFormSummary) => {
-    if (!window.confirm(`Close “${form.title}”? People will no longer be able to sign it. Existing signatures are kept.`)) return
     setBusyId(form.id)
     try {
-      let res = await authFetch(`/admin/site/forms/${form.id}/close`, { method: "POST" })
+      // One question, worded for what closing actually does. A waiver that
+      // upcoming events require stops being required by them, so those events
+      // are named before anyone confirms.
+      const detail = await siteFetch<SiteFormDetail>(authFetch, `/admin/site/forms/${form.id}`).catch(() => null)
+      const events = detail?.events_using ?? []
+      const message =
+        events.length > 0
+          ? `“${form.title}” is tied to these upcoming events:\n\n` +
+            events.map((event) => `• ${event.title} (${new Date(event.start_at * 1000).toLocaleDateString()})`).join("\n") +
+            "\n\nMaking it inaccessible means volunteers will no longer have to sign it to sign up for these events, " +
+            "and people can no longer sign it on sfluv.org. Existing signatures are kept. Is that okay?"
+          : `Close “${form.title}”? People will no longer be able to sign it. Existing signatures are kept.`
+      if (!window.confirm(message)) return
+
+      // confirm=true because the person has just been shown the events. If an
+      // event started requiring it in the meantime the server still answers
+      // 409 for a request without it, so nothing is closed unseen.
+      const res = await authFetch(
+        `/admin/site/forms/${form.id}/close${events.length > 0 ? "?confirm=true" : ""}`,
+        { method: "POST" },
+      )
       if (res.status === 409) {
-        // Upcoming events require it: say which, and ask again before closing.
-        const conflict = (await res.json().catch(() => ({}))) as {
-          reason?: string
-          events_using?: { title: string; start_at: number }[]
-        }
-        if (conflict.reason === "used_by_events") {
-          const events = (conflict.events_using ?? [])
-            .map((event) => `• ${event.title} (${new Date(event.start_at * 1000).toLocaleDateString()})`)
-            .join("\n")
-          const ok = window.confirm(
-            `“${form.title}” is tied to these upcoming events:\n\n${events}\n\n` +
-              "Making it inaccessible means volunteers will no longer have to sign it to sign up for these events. Is that okay?",
-          )
-          if (!ok) return
-          res = await authFetch(`/admin/site/forms/${form.id}/close?confirm=true`, { method: "POST" })
-        }
+        throw new Error("An upcoming event started requiring this waiver just now. Close it again to see which.")
       }
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string }
