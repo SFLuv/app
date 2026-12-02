@@ -322,7 +322,7 @@ func buildEventBlastEmail(eventTitle string, subject string, message string, ima
 // sendVolunteerSignupConfirmationEmail asks a portal signup to confirm their
 // address. The spot is held meanwhile, so the copy must not imply it is at risk
 // — only that confirmation is still needed.
-func (a *AppService) sendVolunteerSignupConfirmationEmail(email string, firstName string, eventTitle string, startAt int64, token string) {
+func (a *AppService) sendVolunteerSignupConfirmationEmail(email string, firstName string, eventTitle string, startAt int64, token string, signed []signedWaiver) {
 	sender := utils.NewEmailSender()
 	if sender == nil || strings.TrimSpace(email) == "" || strings.TrimSpace(token) == "" {
 		return
@@ -355,6 +355,9 @@ func (a *AppService) sendVolunteerSignupConfirmationEmail(email string, firstNam
   Your spot is held while you confirm. If you did not sign up for this event, you can ignore this email.
 </p>`,
 		utils.EscapeEmailHTML(eventTitle), utils.EscapeEmailHTML(when), utils.EscapeEmailHTML(confirmURL))
+	// Copies of any waivers signed with the signup, in this same email rather
+	// than one email per waiver.
+	details += renderSignedWaiverCopies(signed, time.Now().Unix())
 
 	html := utils.BuildStyledEmail("Confirm your sign-up", "One step left to secure your volunteer spot.", details)
 	if err := sender.SendEmail(email, firstNameOrFallback(firstName), "Confirm your volunteer sign-up", html, utils.NotificationFromEmail(), "SFLuv Volunteering"); err != nil {

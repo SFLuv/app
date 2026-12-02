@@ -15,6 +15,7 @@ import (
 	"github.com/SFLuv/app/backend/db"
 	"github.com/SFLuv/app/backend/structs"
 	"github.com/SFLuv/app/backend/utils"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -38,6 +39,9 @@ type volunteerSignupRequest struct {
 	MarketingOptIn     *bool `json:"marketing_opt_in,omitempty"`
 	// Honeypot: a real user never fills this, a naive bot fills everything.
 	Website string `json:"website,omitempty"`
+	// The event's waivers, signed as part of this signup. Nil from a client
+	// that predates waivers, which is how it gets an "update the app" message.
+	WaiverSignatures []structs.EventWaiverSignature `json:"waiver_signatures,omitempty"`
 }
 
 func (r *volunteerSignupRequest) optedIn() bool {
@@ -55,6 +59,8 @@ type volunteerSignupResponse struct {
 	Status         string `json:"status"`
 	SpotsRemaining int    `json:"spots_remaining"`
 	VolunteerList  string `json:"volunteer_list"`
+	// How many waivers were signed with this signup.
+	WaiversSigned int `json:"waivers_signed"`
 }
 
 func writeSignupError(w http.ResponseWriter, status int, reason string, message string) {
@@ -135,7 +141,11 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 	}
 
 	defer r.Body.Close()
-	body, _ := io.ReadAll(r.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSignupBodyBytes))
+	if err != nil {
+		writeSignupError(w, http.StatusRequestEntityTooLarge, "validation_error", "That signup was too large to send. Please try again.")
+		return
+	}
 	var req volunteerSignupRequest
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &req); err != nil {
@@ -209,6 +219,38 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
+	// Waivers come before the spot is taken: the signup is refused outright
+	// when one is unsigned, and the signatures are checked in full before
+	// anything is written.
+	eventRow, err := s.db.GetPublicVolunteerEvent(r.Context(), eventId)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		fmt.Printf("error loading volunteer event %s for signup: %s\n", eventId, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	var signed []signedWaiver
+	if eventRow != nil {
+		required, err := s.eventWaiversFor(r.Context(), eventRow)
+		if err == nil {
+			required, err = s.outstandingFor(r.Context(), required, params.UserId)
+		}
+		if err != nil {
+			fmt.Printf("error loading waivers for signup to %s: %s\n", eventId, err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if len(required) > 0 {
+			who := signerIdentity{userId: params.UserId, email: params.Email, ip: clientIPForRateLimit(r), ua: r.UserAgent()}
+			var problem *waiverProblem
+			signed, problem = s.prepareWaiverSignatures(r.Context(), eventRow, required, req.WaiverSignatures, who, req.WaiverSignatures == nil && userDid != nil)
+			if problem != nil {
+				writeWaiverProblem(w, problem)
+				return
+			}
+			params.Id = uuid.NewString()
+		}
+	}
+
 	result, err := s.db.CreateVolunteerSignup(r.Context(), params)
 	if err != nil {
 		switch {
@@ -229,6 +271,19 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// The spot is taken; now the signatures. If they cannot be stored the spot
+	// is given back, so nobody is signed up without the waivers they signed.
+	if len(signed) > 0 {
+		if err := s.storeWaiverSignatures(r.Context(), result.SignupId, signed); err != nil {
+			fmt.Printf("error storing waiver signatures for signup %s: %s\n", result.SignupId, err)
+			if delErr := s.db.DeleteVolunteerSignup(r.Context(), result.SignupId); delErr != nil {
+				fmt.Printf("error undoing signup %s after waiver failure: %s\n", result.SignupId, delErr)
+			}
+			writeSignupError(w, http.StatusInternalServerError, "server_error", "Could not record your waiver. Please try again.")
+			return
+		}
+	}
+
 	// Volunteer list membership. An authenticated user is auto-confirmed (PJ's
 	// ruling); an anonymous form entry stays pending until the double opt-in
 	// link is followed, because that form is the spam vector.
@@ -247,8 +302,8 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 	}
 
 	eventTitle, eventStartAt := "your volunteer event", int64(0)
-	if row, err := s.db.GetPublicVolunteerEvent(r.Context(), eventId); err == nil && row != nil {
-		eventTitle, eventStartAt = row.Title, row.StartAt
+	if eventRow != nil {
+		eventTitle, eventStartAt = eventRow.Title, eventRow.StartAt
 	}
 
 	// The organizer and the team used to hear nothing; only the volunteer got
@@ -260,6 +315,17 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 			volunteer = params.Email
 		}
 		spots := fmt.Sprintf("%d", result.SpotsRemaining)
+		fields := []structs.NotificationField{
+			{Label: "Volunteer", Value: volunteer},
+			{Label: "Email", Value: params.Email},
+			{Label: "From", Value: params.Source},
+			{Label: "Spots left", Value: spots},
+		}
+		// One alert per signup: the waivers signed with it are listed here
+		// rather than each raising a "Signed:" alert of its own.
+		if len(signed) > 0 {
+			fields = append(fields, structs.NotificationField{Label: "Waivers signed", Value: signedWaiverTitles(signed)})
+		}
 		s.app.notify(r.Context(), Alert{
 			Topic:         structs.NotificationTopicEventSignup,
 			Key:           fmt.Sprintf("event_signup:%v", result.SignupId),
@@ -268,12 +334,7 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 			Subtitle:      volunteer + " · " + eventTitle,
 			Body:          volunteer + " signed up for " + eventTitle + ".",
 			Informational: true,
-			Fields: []structs.NotificationField{
-				{Label: "Volunteer", Value: volunteer},
-				{Label: "Email", Value: params.Email},
-				{Label: "From", Value: params.Source},
-				{Label: "Spots left", Value: spots},
-			},
+			Fields:        fields,
 		})
 	}
 
@@ -282,9 +343,13 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 		signupStatus = "pending_confirmation"
 		if s.app != nil {
 			go s.app.sendVolunteerSignupConfirmationEmail(
-				params.Email, params.FirstName, eventTitle, eventStartAt, result.ConfirmToken,
+				params.Email, params.FirstName, eventTitle, eventStartAt, result.ConfirmToken, signed,
 			)
 		}
+	} else if len(signed) > 0 && s.app != nil {
+		// A signed-in signup gets no confirmation email of its own, so the
+		// signed copies go in one email that also says they are signed up.
+		go s.app.sendSignedWaiversEmail(params.Email, params.FirstName, eventTitle, eventStartAt, signed, true)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -294,6 +359,7 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 		Status:         signupStatus,
 		SpotsRemaining: result.SpotsRemaining,
 		VolunteerList:  listState,
+		WaiversSigned:  len(signed),
 	})
 }
 

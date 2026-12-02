@@ -707,7 +707,7 @@ func (a *AppService) loadSiteFormDetail(ctx context.Context, id string) (*struct
 	if err != nil {
 		return nil, err
 	}
-	detail := &structs.SiteFormDetail{SiteFormSummary: *summary, Versions: versions}
+	detail := &structs.SiteFormDetail{SiteFormSummary: *summary, Versions: versions, EventsUsing: a.upcomingEventsUsingForm(ctx, id)}
 	for _, v := range versions {
 		if v.Version == summary.CurrentVersion {
 			detail.Current = *v
@@ -786,8 +786,11 @@ func (a *AppService) PutAdminForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if changed {
-		a.siteActivity(r, structs.SiteCapabilityForms, "edit", "form", id,
-			fmt.Sprintf("Edited “%s” (now version %d)", req.Title, version))
+		note := fmt.Sprintf("Edited “%s” (now version %d)", req.Title, version)
+		if req.RequiresResign {
+			note += ", marked as a material change: past signers sign again at their next event signup"
+		}
+		a.siteActivity(r, structs.SiteCapabilityForms, "edit", "form", id, note)
 	}
 	a.writeSiteFormDetail(w, r, id, http.StatusOK)
 }
@@ -818,8 +821,33 @@ func (a *AppService) PostAdminFormOpen(w http.ResponseWriter, r *http.Request) {
 	a.writeSiteFormDetail(w, r, id, http.StatusOK)
 }
 
+// upcomingEventsUsingForm lists the upcoming events that require a form. A
+// lookup failure shows as none rather than breaking the forms page.
+func (a *AppService) upcomingEventsUsingForm(ctx context.Context, formId string) []structs.SiteFormEventUse {
+	if a.bot == nil || a.bot.db == nil {
+		return []structs.SiteFormEventUse{}
+	}
+	events, err := a.bot.db.GetUpcomingEventsUsingForm(ctx, formId)
+	if err != nil {
+		a.logger.Logf("error loading events using form %s: %s", formId, err)
+		return []structs.SiteFormEventUse{}
+	}
+	return events
+}
+
+// PostAdminFormClose closes a form. When upcoming events require it, closing
+// drops that requirement from their signup, so the editor is shown which
+// events and has to confirm (?confirm=true) before it happens.
 func (a *AppService) PostAdminFormClose(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
+	events := a.upcomingEventsUsingForm(r.Context(), id)
+	if len(events) > 0 && r.URL.Query().Get("confirm") != "true" {
+		message := "This waiver is required to sign up for upcoming events. Closing it means volunteers will no longer have to sign it to sign up for them."
+		writeSiteJSON(w, http.StatusConflict, map[string]any{
+			"message": message, "reason": "used_by_events", "events_using": events,
+		})
+		return
+	}
 	if err := a.db.SetSiteFormOpen(r.Context(), id, false, nil); err != nil {
 		if errors.Is(err, db.ErrSiteNotFound) {
 			writeSiteError(w, http.StatusNotFound, "That form no longer exists.")
@@ -828,7 +856,15 @@ func (a *AppService) PostAdminFormClose(w http.ResponseWriter, r *http.Request) 
 		a.siteServerError(w, "closing a form", err)
 		return
 	}
-	a.siteActivity(r, structs.SiteCapabilityForms, "close", "form", id, "Closed the form")
+	summary := "Closed the form"
+	if len(events) > 0 {
+		summary = fmt.Sprintf("Closed the form (no longer required to sign up for %d upcoming event", len(events))
+		if len(events) != 1 {
+			summary += "s"
+		}
+		summary += ")"
+	}
+	a.siteActivity(r, structs.SiteCapabilityForms, "close", "form", id, summary)
 	a.writeSiteFormDetail(w, r, id, http.StatusOK)
 }
 
