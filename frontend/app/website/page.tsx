@@ -26,9 +26,6 @@ export default function WebsitePage() {
     return <p className="container mx-auto text-sm text-muted-foreground">Sign in to use the website tools.</p>
   }
 
-  return (
-    <div className="container mx-auto">
-      <WebsitePanel />
-    </div>
-  )
+  // The panel brings its own header and container.
+  return <WebsitePanel />
 }

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PageHeader, pageTabsListClass } from "@/components/page-header"
 import { Textarea } from "@/components/ui/textarea"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
@@ -3386,41 +3387,40 @@ export default function ImproverPage() {
   }
 
   return (
-    <div className="container mx-auto space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Improver Panel</h1>
-      </div>
+    <Tabs
+      value={activeTab}
+      onValueChange={(value) => {
+        if (!isImproverTab(value)) return
+        setActiveTab(value)
+      }}
+    >
+      <PageHeader
+        title="Improver Panel"
+        tabs={
+          <TabsList className={pageTabsListClass}>
+            <TabsTrigger value="my-workflows">My Workflows</TabsTrigger>
+            <TabsTrigger value="workflow-board">Workflow Board</TabsTrigger>
+            <TabsTrigger value="unpaid-workflows">Unpaid Workflows</TabsTrigger>
+            <TabsTrigger value="my-badges">My Badges</TabsTrigger>
+            <TabsTrigger value="credentials">Credentials</TabsTrigger>
+            <TabsTrigger value="absence">Absence Coverage</TabsTrigger>
+          </TabsList>
+        }
+      />
+      <div className="container mx-auto space-y-6">
+        {error && (
+          <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
 
-      {error && (
-        <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-          <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {notice && (
-        <div className="flex items-center gap-2 text-green-700 text-sm p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
-          <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
-          <span>{notice}</span>
-        </div>
-      )}
-
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => {
-          if (!isImproverTab(value)) return
-          setActiveTab(value)
-        }}
-        className="space-y-4"
-      >
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-2 p-1 sm:grid-cols-2 lg:grid-cols-6">
-          <TabsTrigger value="my-workflows">My Workflows</TabsTrigger>
-          <TabsTrigger value="workflow-board">Workflow Board</TabsTrigger>
-          <TabsTrigger value="unpaid-workflows">Unpaid Workflows</TabsTrigger>
-          <TabsTrigger value="my-badges">My Badges</TabsTrigger>
-          <TabsTrigger value="credentials">Credentials</TabsTrigger>
-          <TabsTrigger value="absence">Absence Coverage</TabsTrigger>
-        </TabsList>
+        {notice && (
+          <div className="flex items-center gap-2 text-green-700 text-sm p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
+            <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+            <span>{notice}</span>
+          </div>
+        )}
 
         <TabsContent value="workflow-board" className="space-y-3">
           {!workflowDataLoaded ? (
@@ -4127,135 +4127,134 @@ export default function ImproverPage() {
           )}
         </TabsContent>
 
-      </Tabs>
-
-      <Dialog
-        open={Boolean(localPhotoPreview)}
-        onOpenChange={(open) => {
-          if (!open) {
-            closeLocalPhotoPreview()
-          }
-        }}
-      >
-        <DialogContent className="w-[95vw] max-w-2xl" aria-describedby={undefined}>
-          <DialogHeader>
-            <DialogTitle>{localPhotoPreview?.label || "Photo Preview"}</DialogTitle>
-          </DialogHeader>
-          {localPhotoPreview ? (
-            <div className="space-y-3">
-              <img
-                src={localPhotoPreview.url}
-                alt={localPhotoPreview.label}
-                className="max-h-[70vh] w-full rounded border object-contain bg-secondary/20"
-              />
-              <div className="flex justify-end">
-                <Button type="button" variant="outline" onClick={closeLocalPhotoPreview}>
-                  Close
-                </Button>
+        <Dialog
+          open={Boolean(localPhotoPreview)}
+          onOpenChange={(open) => {
+            if (!open) {
+              closeLocalPhotoPreview()
+            }
+          }}
+        >
+          <DialogContent className="w-[95vw] max-w-2xl" aria-describedby={undefined}>
+            <DialogHeader>
+              <DialogTitle>{localPhotoPreview?.label || "Photo Preview"}</DialogTitle>
+            </DialogHeader>
+            {localPhotoPreview ? (
+              <div className="space-y-3">
+                <img
+                  src={localPhotoPreview.url}
+                  alt={localPhotoPreview.label}
+                  className="max-h-[70vh] w-full rounded border object-contain bg-secondary/20"
+                />
+                <div className="flex justify-end">
+                  <Button type="button" variant="outline" onClick={closeLocalPhotoPreview}>
+                    Close
+                  </Button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Preview unavailable.</p>
-          )}
-        </DialogContent>
-      </Dialog>
+            ) : (
+              <p className="text-sm text-muted-foreground">Preview unavailable.</p>
+            )}
+          </DialogContent>
+        </Dialog>
 
-      <Dialog
-        open={Boolean(badgePreview)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setBadgePreview(null)
-          }
-        }}
-      >
-        <DialogContent className="w-[95vw] max-w-md sm:max-w-lg" aria-describedby={undefined}>
-          <DialogHeader>
-            <DialogTitle>{badgePreview?.label || "Badge Preview"}</DialogTitle>
-          </DialogHeader>
-          {badgePreview ? (
-            <div className="space-y-3">
-              <img
-                src={badgePreview.imageUrl}
-                alt={`${badgePreview.label} badge`}
-                className="max-h-[70vh] w-full rounded border object-contain bg-secondary/20"
-              />
-              <div className="flex justify-end">
-                <Button type="button" variant="outline" onClick={() => setBadgePreview(null)}>
-                  Close
-                </Button>
+        <Dialog
+          open={Boolean(badgePreview)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setBadgePreview(null)
+            }
+          }}
+        >
+          <DialogContent className="w-[95vw] max-w-md sm:max-w-lg" aria-describedby={undefined}>
+            <DialogHeader>
+              <DialogTitle>{badgePreview?.label || "Badge Preview"}</DialogTitle>
+            </DialogHeader>
+            {badgePreview ? (
+              <div className="space-y-3">
+                <img
+                  src={badgePreview.imageUrl}
+                  alt={`${badgePreview.label} badge`}
+                  className="max-h-[70vh] w-full rounded border object-contain bg-secondary/20"
+                />
+                <div className="flex justify-end">
+                  <Button type="button" variant="outline" onClick={() => setBadgePreview(null)}>
+                    Close
+                  </Button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Preview unavailable.</p>
-          )}
-        </DialogContent>
-      </Dialog>
+            ) : (
+              <p className="text-sm text-muted-foreground">Preview unavailable.</p>
+            )}
+          </DialogContent>
+        </Dialog>
 
-      <Dialog
-        open={Boolean(unclaimConfirmTarget)}
-        onOpenChange={(open) => {
-          if (!open) setUnclaimConfirmTarget(null)
-        }}
-      >
-        <DialogContent className="w-[95vw] max-w-md">
-          <DialogHeader>
-            <DialogTitle>Unclaim Series?</DialogTitle>
-            <DialogDescription>
-              {unclaimConfirmTarget
-                ? `This will release your future claims for "${unclaimConfirmTarget.workflowTitle}" (step ${unclaimConfirmTarget.stepOrder}) in this series.`
-                : "This will release your future claims in this series."}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button
-              variant="outline"
-              onClick={() => setUnclaimConfirmTarget(null)}
-              disabled={Boolean(submitting)}
-              className="w-full sm:w-auto"
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void confirmUnclaimSeries()}
-              disabled={
-                !unclaimConfirmTarget ||
+        <Dialog
+          open={Boolean(unclaimConfirmTarget)}
+          onOpenChange={(open) => {
+            if (!open) setUnclaimConfirmTarget(null)
+          }}
+        >
+          <DialogContent className="w-[95vw] max-w-md">
+            <DialogHeader>
+              <DialogTitle>Unclaim Series?</DialogTitle>
+              <DialogDescription>
+                {unclaimConfirmTarget
+                  ? `This will release your future claims for "${unclaimConfirmTarget.workflowTitle}" (step ${unclaimConfirmTarget.stepOrder}) in this series.`
+                  : "This will release your future claims in this series."}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                variant="outline"
+                onClick={() => setUnclaimConfirmTarget(null)}
+                disabled={Boolean(submitting)}
+                className="w-full sm:w-auto"
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => void confirmUnclaimSeries()}
+                disabled={
+                  !unclaimConfirmTarget ||
+                  submitting === `unclaim-series:${unclaimConfirmTarget.seriesId}:${unclaimConfirmTarget.stepOrder}`
+                }
+                className="w-full sm:w-auto"
+              >
+                {unclaimConfirmTarget &&
                 submitting === `unclaim-series:${unclaimConfirmTarget.seriesId}:${unclaimConfirmTarget.stepOrder}`
-              }
-              className="w-full sm:w-auto"
-            >
-              {unclaimConfirmTarget &&
-              submitting === `unclaim-series:${unclaimConfirmTarget.seriesId}:${unclaimConfirmTarget.stepOrder}`
-                ? "Unclaiming..."
-                : "Confirm Unclaim"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                  ? "Unclaiming..."
+                  : "Confirm Unclaim"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
-      <WorkflowDetailsModal
-        workflow={detailWorkflow}
-        open={detailOpen}
-        onOpenChange={(open) => {
-          setDetailOpen(open)
-          if (!open) {
-            setDetailSeriesContext(null)
-            closeLocalPhotoPreview()
+        <WorkflowDetailsModal
+          workflow={detailWorkflow}
+          open={detailOpen}
+          onOpenChange={(open) => {
+            setDetailOpen(open)
+            if (!open) {
+              setDetailSeriesContext(null)
+              closeLocalPhotoPreview()
+            }
+          }}
+          loading={detailLoading}
+          initialStepIndex={detailInitialStepIndex}
+          renderHeaderContent={renderWorkflowSuccessHeader}
+          renderTopRightActions={renderWorkflowTopRightActions}
+          renderWorkflowActions={renderWorkflowHeaderActions}
+          renderStepActions={renderWorkflowStepActions}
+          hideDefaultStepDetails={(workflow, step) =>
+            step.assigned_improver_id === user?.id &&
+            (step.status === "available" || step.status === "in_progress")
           }
-        }}
-        loading={detailLoading}
-        initialStepIndex={detailInitialStepIndex}
-        renderHeaderContent={renderWorkflowSuccessHeader}
-        renderTopRightActions={renderWorkflowTopRightActions}
-        renderWorkflowActions={renderWorkflowHeaderActions}
-        renderStepActions={renderWorkflowStepActions}
-        hideDefaultStepDetails={(workflow, step) =>
-          step.assigned_improver_id === user?.id &&
-          (step.status === "available" || step.status === "in_progress")
-        }
-        onDownloadPhoto={downloadWorkflowPhoto}
-        downloadingPhotoId={downloadingPhotoId}
-      />
-    </div>
+          onDownloadPhoto={downloadWorkflowPhoto}
+          downloadingPhotoId={downloadingPhotoId}
+        />
+      </div>
+    </Tabs>
   )
 }

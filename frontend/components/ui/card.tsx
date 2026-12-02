@@ -23,7 +23,14 @@ const CardHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("flex flex-col gap-1.5 p-card pb-3 last:pb-card", className)}
+    data-card-header=""
+    className={cn(
+      // A band in the header colour with a rule under it, so a card's title
+      // stands apart from its body. The inner radius is the card's less its
+      // 1px border; a card that is only a header rounds at the bottom too.
+      "flex flex-col gap-1.5 rounded-t-[11px] border-b border-border/70 bg-header/80 px-card py-4 last:rounded-b-[11px] last:border-b-0",
+      className,
+    )}
     {...props}
   />
 ))
@@ -60,7 +67,8 @@ const CardContent = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("p-card pt-0", className)} {...props} />
+  // Straight after a header band the body needs its own top padding.
+  <div ref={ref} className={cn("p-card pt-0 [[data-card-header]+&]:pt-card", className)} {...props} />
 ))
 CardContent.displayName = "CardContent"
 

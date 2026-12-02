@@ -155,7 +155,7 @@ func New(s *handlers.BotService, a *handlers.AppService, p *handlers.PonderServi
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins(),
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "Access-Token", "X-Admin-Key", "X-SFLUV-Client-Platform", "X-SFLUV-Client-Version", "X-SFLUV-Client-Build", "X-SFLUV-Client-Installation", "X-Request-Id"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "Access-Token", "X-Admin-Key", "X-SFLUV-Client-Platform", "X-SFLUV-Client-Version", "X-SFLUV-Client-Build", "X-SFLUV-Client-Installation", "X-Request-Id", "X-CRM-Warp"},
 		ExposedHeaders:   []string{"Link", "X-SFLUV-Auth-Reason", "X-Request-Id"},
 		AllowCredentials: false,
 		MaxAge:           300,
@@ -177,6 +177,9 @@ func New(s *handlers.BotService, a *handlers.AppService, p *handlers.PonderServi
 	// forwarding so a developer pranking into a merchant sees the gate that
 	// merchant sees, which is the only way to look at it without an account.
 	r.Use(merchantOnboardingGate(a))
+
+	// After every middleware: chi refuses middleware added after a route.
+	mountMockGmail(r)
 
 	// Admin MCP endpoint + its OAuth authorization server. It authenticates
 	// itself (OAuth access token bound to a SFLUV user DID + live admin check)
@@ -210,6 +213,7 @@ func New(s *handlers.BotService, a *handlers.AppService, p *handlers.PonderServi
 	AddNotificationRoutes(r, a)
 	AddSupportRoutes(r, a)
 	AddProtocolRoutes(r, a)
+	AddCRMRoutes(r, a)
 
 	return r
 }
@@ -254,6 +258,9 @@ func AddOrganizationRoutes(r *chi.Mux, a *handlers.AppService, s *handlers.BotSe
 	r.Get("/organizations/mine/permissions", withActiveAuth(a.GetOrganizationPermissions, a))
 	r.Put("/organizations/mine/permissions", withActiveAuth(a.SetOrganizationMemberPermissions, a))
 	r.Put("/organizations/mine/permissions/administrative", withActiveAuth(a.SetOrganizationMemberAdministrative, a))
+	// The CRM section of the same screen: house admins grant it, and only the
+	// superadmin grants or removes CRM admin. The handler enforces both.
+	r.Put("/organizations/mine/permissions/crm", withActiveAuth(a.SetOrganizationMemberCRM, a))
 
 	// Which members receive which sets of internal alerts. Same shape as the
 	// permissions pair above, and for the same reason: a member may read this

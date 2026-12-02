@@ -204,7 +204,7 @@ export function MerchantPayoutsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
+          <CardTitle className="flex items-center gap-2 text-lg">
             Attach an existing Bridge customer
             <InfoTip>
               For a business that was verified outside the app. Enter the merchant&apos;s email and the Bridge customer
@@ -309,7 +309,7 @@ export function MerchantPayoutsPanel() {
           <Card key={business.profile.owner_id}>
             <CardHeader className="gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-base">
+                <CardTitle className="text-lg">
                   {business.locations[0]?.name || "Business"}
                   {business.locations.length > 1 ? ` (+${business.locations.length - 1} more)` : ""}
                 </CardTitle>
@@ -421,7 +421,7 @@ export function MerchantPayoutsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
+          <CardTitle className="flex items-center gap-2 text-lg">
             Recent unwraps
             <InfoTip>Every unwrap recorded by the web app, with its status from Bridge.</InfoTip>
           </CardTitle>

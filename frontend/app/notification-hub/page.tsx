@@ -26,9 +26,6 @@ export default function NotificationHubPage() {
     return <p className="container mx-auto text-sm text-muted-foreground">Sign in to use the Notification Hub.</p>
   }
 
-  return (
-    <div className="container mx-auto">
-      <NotificationHub />
-    </div>
-  )
+  // The hub brings its own header and container.
+  return <NotificationHub />
 }

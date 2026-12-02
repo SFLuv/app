@@ -58,7 +58,7 @@ export function TransactionAnalytics({ analytics }: TransactionAnalyticsProps) {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-black dark:text-white">Total Income</CardTitle>
+            <CardTitle className="text-base font-medium text-black dark:text-white">Total Income</CardTitle>
             <DollarSign className="h-4 w-4 text-green-500" />
           </CardHeader>
           <CardContent>
@@ -69,7 +69,7 @@ export function TransactionAnalytics({ analytics }: TransactionAnalyticsProps) {
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-black dark:text-white">Total Transactions</CardTitle>
+            <CardTitle className="text-base font-medium text-black dark:text-white">Total Transactions</CardTitle>
             <BarChart3 className="h-4 w-4 text-blue-500" />
           </CardHeader>
           <CardContent>
@@ -78,7 +78,7 @@ export function TransactionAnalytics({ analytics }: TransactionAnalyticsProps) {
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-black dark:text-white">Average Transaction</CardTitle>
+            <CardTitle className="text-base font-medium text-black dark:text-white">Average Transaction</CardTitle>
             <TrendingUp className="h-4 w-4 text-purple-500" />
           </CardHeader>
           <CardContent>

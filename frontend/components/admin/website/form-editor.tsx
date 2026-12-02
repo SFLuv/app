@@ -242,7 +242,7 @@ export function FormEditor({ formId, onBack, onSaved }: Props) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-lg">
+          <CardTitle className="flex items-center gap-2 text-xl">
             What people are asked
             <InfoTip>
               Everyone is always asked for their full name, a signature, and to agree to sign electronically. Choose what else to ask.
@@ -390,7 +390,7 @@ export function FormEditor({ formId, onBack, onSaved }: Props) {
       {detail && detail.versions.length > 1 && (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-lg">
+            <CardTitle className="flex items-center gap-2 text-xl">
               <History className="h-4 w-4" /> Earlier versions
               <InfoTip>“Use this version” loads its wording into the editor above. Nothing changes until you save.</InfoTip>
             </CardTitle>

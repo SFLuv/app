@@ -86,6 +86,7 @@ frontend/
 - `/merchant-status` — W9 compliance status
 - `/unwrap` — Token unwrapping UI
 - `/map` — Full merchant location map
+- `/crm` — The CRM (house organization staff with CRM permissions): contacts, organizations, deals, Gmail inbox
 
 ## Core Domain Concepts
 
@@ -202,6 +203,13 @@ Affiliates (`isAffiliate`) have a separate event/payout flow. `AffiliatScheduler
 
 ### W9 / Compliance
 Every payout runs through one choke point (`decidePayout` in `backend/handlers/payout.go`) that compares a person's annual earnings against escalating tiers (defaults 400/500/600 SFLUV): notice, warning, escrow of the crossing payment, then refusal of anything further until a W-9 clears. Filings go through a vendor adapter (`backend/w9provider/`, TaxBandits) — the app mints a hosted form URL, the vendor calls back on `POST /w9/webhook/taxbandits` (HMAC-verified), and a sweeper polls as a fallback. Escrowed money releases automatically when the filing clears. There is no `POST /w9/submit`; the old self-hosted form is gone.
+
+### CRM
+A staff CRM owned by the house organization; see `docs/CRM.md`. Records are personal until shared, and every
+read goes through the SQL function `crm_level()`. Permissions are the `crm.*` section of organization member
+permissions. A `crm.admin` can "warp" into someone's CRM, recorded as an admin action. Gmail is connected per
+person (`backend/crmmail/`). Email groups and mass email (Mailgun, from no_reply@sfluv.org) skip anyone who declined
+email or unsubscribed. AI agents get read-only tools at `/mcp/crm`.
 
 ### Account Abstraction
 Frontend uses Permissionless SDK (`frontend/lib/paymaster/`) for smart accounts and transaction batching via a bundler client.

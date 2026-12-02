@@ -327,7 +327,7 @@ export default function SupervisorPage() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-sm">
+          <CardTitle className="flex items-center gap-2 text-base">
             Supervisor Data Fields
             <InfoTip>Workflow metadata tags included in supervisor exports.</InfoTip>
           </CardTitle>
@@ -542,7 +542,7 @@ export default function SupervisorPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">{isAdmin ? "Workflows" : "Assigned Workflows"}</CardTitle>
+          <CardTitle className="text-lg">{isAdmin ? "Workflows" : "Assigned Workflows"}</CardTitle>
           <CardDescription>
             Showing {items.length} of {total}
           </CardDescription>

@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PageHeader, pageTabsListClass } from "@/components/page-header"
 import { useApp } from "@/context/AppProvider"
 import { useAuthFetch } from "./use-auth-fetch"
 import { formatWhen, siteFetch } from "@/lib/site-admin"
@@ -92,24 +93,27 @@ function WebsitePanelInner() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="flex items-center gap-2 text-xl font-semibold">
-          Website
-          <InfoTip>
-            Change what appears on sfluv.org. Changes go live within about 30 seconds — no one needs to deploy anything.
-          </InfoTip>
-        </h2>
-      </div>
-
-      <Tabs value={section || allowed[0].id} onValueChange={(v) => setSection(v as Section)} className="space-y-6">
-        <TabsList className="h-auto flex-wrap">
-          {allowed.map((s) => (
-            <TabsTrigger key={s.id} value={s.id}>
-              {s.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+    <Tabs value={section || allowed[0].id} onValueChange={(v) => setSection(v as Section)}>
+      <PageHeader
+        title={
+          <span className="flex items-center gap-2">
+            Website
+            <InfoTip>
+              Change what appears on sfluv.org. Changes go live within about 30 seconds — no one needs to deploy anything.
+            </InfoTip>
+          </span>
+        }
+        tabs={
+          <TabsList className={pageTabsListClass}>
+            {allowed.map((s) => (
+              <TabsTrigger key={s.id} value={s.id}>
+                {s.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        }
+      />
+      <div className="container mx-auto space-y-6">
 
         {caps.banner && (
           <TabsContent value="banner" className="mt-0">
@@ -141,27 +145,27 @@ function WebsitePanelInner() {
             <ResourcesEditor />
           </TabsContent>
         )}
-      </Tabs>
 
-      {activity.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Recent changes</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="divide-y rounded-lg border">
-              {activity.slice(0, 12).map((a) => (
-                <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-2 p-3 text-sm">
-                  <span>{a.summary}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {a.actor || "Someone"} · {formatWhen(a.at)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
-    </div>
+        {activity.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-xl">Recent changes</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="divide-y rounded-lg border">
+                {activity.slice(0, 12).map((a) => (
+                  <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-2 p-3 text-sm">
+                    <span>{a.summary}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {a.actor || "Someone"} · {formatWhen(a.at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </Tabs>
   )
 }

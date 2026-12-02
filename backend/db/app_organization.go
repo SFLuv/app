@@ -549,9 +549,9 @@ func (a *AppDB) CreateOrganizationInvite(ctx context.Context, orgId int64, email
 			continue
 		}
 		roleType, known := structs.CapabilityRoleType(key)
-		// Administrative capabilities are SFLuv-only and granted by the house
-		// superadmin on a live member, never carried in on an invite.
-		if !known || roleType == structs.OrgRoleTypeAdministrative {
+		// Administrative and CRM capabilities are SFLuv-only and granted on a
+		// live member, never carried in on an invite.
+		if !known || structs.IsHouseOnlyRoleType(roleType) {
 			continue
 		}
 		if _, dup := seen[key]; dup {
@@ -645,7 +645,7 @@ func (a *AppDB) AcceptOrganizationInvite(ctx context.Context, tokenHash string, 
 			}
 			for _, key := range keys {
 				roleType, known := structs.CapabilityRoleType(key)
-				if !known || roleType == structs.OrgRoleTypeAdministrative {
+				if !known || structs.IsHouseOnlyRoleType(roleType) {
 					continue
 				}
 				if _, err := tx.Exec(ctx, `

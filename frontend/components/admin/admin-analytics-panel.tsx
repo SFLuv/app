@@ -250,7 +250,7 @@ function MetricTile({
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
         <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2 text-sm font-medium">
+          <CardTitle className="flex items-center gap-2 text-base font-medium">
             {metric.label}
             {definition && <InfoTip>{definition}</InfoTip>}
           </CardTitle>

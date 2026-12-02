@@ -14,6 +14,25 @@ import (
 // oauthScope is the single read-only scope this resource server supports.
 const oauthScope = "sfluv.admin.read"
 
+// crmScope is the CRM endpoint's scope. A token carries one scope or the
+// other, never both, and each endpoint takes only its own: the CRM token of
+// someone who is also a platform admin still can't reach the admin reports.
+const crmScope = "sfluv.crm.read"
+
+// Audiences: which endpoint a sign-in, code or token is for.
+const (
+	audienceAdmin = "admin"
+	audienceCRM   = "crm"
+)
+
+// audienceOfScope says which endpoint a (normalized) scope is for.
+func audienceOfScope(scope string) string {
+	if strings.TrimSpace(scope) == crmScope {
+		return audienceCRM
+	}
+	return audienceAdmin
+}
+
 // randomToken returns a URL-safe, unguessable token with nBytes of entropy.
 func randomToken(nBytes int) string {
 	b := make([]byte, nBytes)
@@ -68,12 +87,11 @@ func scopeAllowed(scope string) bool {
 	if scope == "" {
 		return true
 	}
-	for _, s := range strings.Fields(scope) {
-		if s != oauthScope {
-			return false
-		}
+	fields := strings.Fields(scope)
+	if len(fields) != 1 {
+		return false
 	}
-	return true
+	return fields[0] == oauthScope || fields[0] == crmScope
 }
 
 func normalizeScope(scope string) string {

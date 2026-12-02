@@ -68,7 +68,7 @@ export interface Capability {
 }
 
 export interface CapabilityGroup {
-  role_type: OrgRoleType | "administrative"
+  role_type: OrgRoleType | "administrative" | "crm"
   label: string
   capabilities: Capability[]
 }
@@ -80,6 +80,14 @@ export interface MemberPermissions {
   granted: string[]
   /** SFLuv only; absent for partner organizations. */
   administrative?: string[]
+  /** SFLuv only: every CRM permission the member holds, resolved. */
+  crm?: string[]
+  /**
+   * SFLuv only: the CRM permissions stored for them, which is what the CRM
+   * section edits. An admin holds every CRM permission but CRM admin without
+   * any being stored.
+   */
+  crm_granted?: string[]
 }
 
 export interface OrganizationPermissionsView {
@@ -90,6 +98,12 @@ export interface OrganizationPermissionsView {
   members: MemberPermissions[]
   can_edit: boolean
   can_edit_administrative: boolean
+  /** Present only inside SFLuv. */
+  crm?: CapabilityGroup
+  /** SFLuv's admins and superadmin. */
+  can_edit_crm?: boolean
+  /** SFLuv's superadmin only: grants and removes CRM admin. */
+  can_grant_crm_admin?: boolean
 }
 
 /**

@@ -188,7 +188,7 @@ export function PastEventsEditor() {
       {removed.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-lg">
+            <CardTitle className="flex items-center gap-2 text-xl">
               Recently removed
               <InfoTip>Not shown on the website. Restore one to put it back, photos and all.</InfoTip>
             </CardTitle>

@@ -16,6 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PageHeader, pageTabsListClass } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -2745,93 +2746,91 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="container mx-auto space-y-section">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold sm:text-3xl">Admin Panel</h1>
-        </div>
-      </div>
-
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 lg:space-y-0">
-        <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-6">
-          <TabsList className="h-fit w-full flex-col items-stretch gap-2 rounded-xl bg-secondary p-3 lg:sticky lg:top-4 lg:min-w-[280px]">
-            <TabsTrigger value="events" className="w-full justify-between px-3 py-2">
-              <span>Events</span>
-              {pendingEventCount > 0 && (
-                <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
-                  {pendingEventCount}
-                </Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="users" className="w-full justify-between px-3 py-2">
-              <span>Users</span>
-            </TabsTrigger>
-            <TabsTrigger value="analytics" className="w-full justify-between px-3 py-2">
-              <span>Analytics</span>
-              <BarChart3 className="h-4 w-4 text-muted-foreground" />
-            </TabsTrigger>
-            <TabsTrigger value="balances" className="w-full justify-between px-3 py-2">
-              <span>Balances</span>
-              <Wallet className="h-4 w-4 text-muted-foreground" />
-            </TabsTrigger>
-            <TabsTrigger value="w9" className="w-full justify-between px-3 py-2">
-              <span>Tax & Escrow</span>
-              {(w9Overview?.rows?.length ?? 0) > 0 && (
-                <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
-                  {w9Overview?.rows?.length ?? 0}
-                </Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="merchants" className="w-full justify-between px-3 py-2">
-              <span>Merchants</span>
-              {pendingLocations.length > 0 && (
-                <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
-                  {pendingLocations.length}
-                </Badge>
-              )}
-            </TabsTrigger>
-            {/* Affiliates, Proposers, Supervisors, and Issuers are owned by
-                organizations now — their legacy tabs are hidden and their
-                functionality lives in the Organizations tab (role approvals,
-                allocations, events, issuer settings). */}
-            <TabsTrigger value="organizations" className="w-full justify-between px-3 py-2">
-              <span>Organizations</span>
-              {orgPendingCount > 0 && (
-                <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
-                  {orgPendingCount}
-                </Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="improvers" className="w-full justify-between px-3 py-2">
-              <span>Improvers</span>
-              {improvers.filter((improver) => improver.status === "pending").length > 0 && (
-                <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
-                  {improvers.filter((improver) => improver.status === "pending").length}
-                </Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="workflows" className="w-full justify-between px-3 py-2">
-              <span>Workflows</span>
-            </TabsTrigger>
-            <TabsTrigger value="credential-types" className="w-full justify-between px-3 py-2">
-              <span>Credential Types</span>
-            </TabsTrigger>
-            <TabsTrigger value="partners" className="w-full justify-between px-3 py-2">
-              <span>Partners</span>
-            </TabsTrigger>
-            <TabsTrigger value="payouts" className="w-full justify-between px-3 py-2">
-              <span>Payouts</span>
-            </TabsTrigger>
-            <TabsTrigger value="protocol" className="w-full justify-between px-3 py-2">
-              <span>Protocol</span>
-              <ShieldCheck className="h-4 w-4 text-muted-foreground" />
-            </TabsTrigger>
-            <TabsTrigger value="beta" className="w-full justify-between px-3 py-2">
-              <span>Beta features</span>
-              <FlaskConical className="h-4 w-4 text-muted-foreground" />
-            </TabsTrigger>
-          </TabsList>
-
+    <div>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <PageHeader
+          title="Admin Panel"
+          tabs={
+            <TabsList className={pageTabsListClass}>
+              <TabsTrigger value="events" className="gap-2">
+                <span>Events</span>
+                {pendingEventCount > 0 && (
+                  <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
+                    {pendingEventCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="users" className="gap-2">
+                <span>Users</span>
+              </TabsTrigger>
+              <TabsTrigger value="analytics" className="gap-2">
+                <span>Analytics</span>
+                <BarChart3 className="h-4 w-4 text-muted-foreground" />
+              </TabsTrigger>
+              <TabsTrigger value="balances" className="gap-2">
+                <span>Balances</span>
+                <Wallet className="h-4 w-4 text-muted-foreground" />
+              </TabsTrigger>
+              <TabsTrigger value="w9" className="gap-2">
+                <span>Tax & Escrow</span>
+                {(w9Overview?.rows?.length ?? 0) > 0 && (
+                  <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
+                    {w9Overview?.rows?.length ?? 0}
+                  </Badge>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="merchants" className="gap-2">
+                <span>Merchants</span>
+                {pendingLocations.length > 0 && (
+                  <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
+                    {pendingLocations.length}
+                  </Badge>
+                )}
+              </TabsTrigger>
+              {/* Affiliates, Proposers, Supervisors, and Issuers are owned by
+                  organizations now — their legacy tabs are hidden and their
+                  functionality lives in the Organizations tab (role approvals,
+                  allocations, events, issuer settings). */}
+              <TabsTrigger value="organizations" className="gap-2">
+                <span>Organizations</span>
+                {orgPendingCount > 0 && (
+                  <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
+                    {orgPendingCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="improvers" className="gap-2">
+                <span>Improvers</span>
+                {improvers.filter((improver) => improver.status === "pending").length > 0 && (
+                  <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
+                    {improvers.filter((improver) => improver.status === "pending").length}
+                  </Badge>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="workflows" className="gap-2">
+                <span>Workflows</span>
+              </TabsTrigger>
+              <TabsTrigger value="credential-types" className="gap-2">
+                <span>Credential Types</span>
+              </TabsTrigger>
+              <TabsTrigger value="partners" className="gap-2">
+                <span>Partners</span>
+              </TabsTrigger>
+              <TabsTrigger value="payouts" className="gap-2">
+                <span>Payouts</span>
+              </TabsTrigger>
+              <TabsTrigger value="protocol" className="gap-2">
+                <span>Protocol</span>
+                <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+              </TabsTrigger>
+              <TabsTrigger value="beta" className="gap-2">
+                <span>Beta features</span>
+                <FlaskConical className="h-4 w-4 text-muted-foreground" />
+              </TabsTrigger>
+            </TabsList>
+          }
+        />
+        <div className="container mx-auto">
           <div className="min-w-0">
 
         <TabsContent value="analytics" className="space-y-6">
@@ -2895,7 +2894,7 @@ export default function AdminPage() {
           <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                <CardTitle className="text-sm font-medium">
+                <CardTitle className="text-base font-medium">
                   {selectedWallet ? `${selectedWallet.name} BYUSD Balance` : "BYUSD Balance"}
                 </CardTitle>
                 <Coins className="h-4 w-4 text-blue-600" />
@@ -2912,7 +2911,7 @@ export default function AdminPage() {
 
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                <CardTitle className="text-sm font-medium">
+                <CardTitle className="text-base font-medium">
                   {selectedWallet ? `${selectedWallet.name} ${tokenSymbol} Balance` : `${tokenSymbol} Balance`}
                 </CardTitle>
                 <Coins className="h-4 w-4 text-green-600" />
@@ -3372,7 +3371,7 @@ export default function AdminPage() {
             <CardHeader>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <CardTitle className="flex items-center gap-2 text-xl">
+                  <CardTitle className="flex items-center gap-2 text-2xl">
                     <Users className="h-5 w-5" />
                     Users
                     <InfoTip>View accounts created in SFLUV and export opted-in email contacts.</InfoTip>
@@ -3641,7 +3640,7 @@ export default function AdminPage() {
         <TabsContent value="merchants" className="space-y-6">
           <Card>
             <CardHeader className="gap-3">
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <Users className="h-6 w-6" />
                 Manage Merchants
               </CardTitle>
@@ -3764,7 +3763,7 @@ export default function AdminPage() {
           <W9RequestPanel />
           <Card>
             <CardHeader className="gap-3">
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <FileCheck className="h-6 w-6" />
                 W9 Submissions Pending Approval
               </CardTitle>
@@ -3955,7 +3954,7 @@ export default function AdminPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <Users className="h-5 w-5" />
                 Manage Affiliates
               </CardTitle>
@@ -4116,7 +4115,7 @@ export default function AdminPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <Users className="h-5 w-5" />
                 Manage Proposers
               </CardTitle>
@@ -4332,7 +4331,7 @@ export default function AdminPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <Users className="h-5 w-5" />
                 Manage Improvers
               </CardTitle>
@@ -4494,7 +4493,7 @@ export default function AdminPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <Users className="h-5 w-5" />
                 Manage Supervisors
               </CardTitle>
@@ -4592,7 +4591,7 @@ export default function AdminPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <FileCheck className="h-5 w-5" />
                 Manage Workflows
               </CardTitle>
@@ -4905,7 +4904,7 @@ export default function AdminPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <Users className="h-5 w-5" />
                 Manage Issuers
               </CardTitle>
@@ -4998,7 +4997,7 @@ export default function AdminPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl">
+              <CardTitle className="flex items-center gap-2 text-2xl">
                 <FileCheck className="h-5 w-5" />
                 Credential Types
                 <InfoTip>Define the credential types that issuers can grant to users.</InfoTip>

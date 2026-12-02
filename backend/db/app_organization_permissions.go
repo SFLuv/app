@@ -66,6 +66,16 @@ func (a *AppDB) HasOrgCapability(ctx context.Context, userId string, capability 
 		return false, fmt.Errorf("unknown capability %q", capability)
 	}
 
+	// The CRM has its own rules (house organization only, nothing inherited,
+	// admins hold all of it but CRM admin), resolved in one place.
+	if roleType == structs.OrgRoleTypeCRM {
+		crm, err := a.GetCRMMemberAccess(ctx, userId)
+		if err != nil {
+			return false, err
+		}
+		return crm.Permissions.Has(capability), nil
+	}
+
 	access, err := a.GetMemberAccess(ctx, userId)
 	if err != nil || !access.Found {
 		return false, err

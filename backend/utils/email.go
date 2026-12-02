@@ -2,9 +2,11 @@ package utils
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
+	netmail "net/mail"
 	"os"
 	"strings"
 	"time"
@@ -121,6 +123,84 @@ func (es *EmailSender) SendEmailWithAttachments(
 
 	_, _, err := es.mg.Send(ctx, m)
 	return err
+}
+
+// MassMessage is one copy of a mass email, for one recipient.
+type MassMessage struct {
+	To        string
+	ToName    string
+	Subject   string
+	HTML      string
+	Text      string
+	FromEmail string
+	FromName  string
+	ReplyTo   string
+	// Headers are added as they are, e.g. List-Unsubscribe.
+	Headers map[string]string
+	Tags    []string
+}
+
+// MassEmailFrom is the address mass email is sent from.
+func MassEmailFrom() (email, name string) {
+	email = strings.TrimSpace(os.Getenv("MASS_EMAIL_FROM"))
+	if email == "" {
+		email = "no_reply@sfluv.org"
+	}
+	name = strings.TrimSpace(os.Getenv("MASS_EMAIL_FROM_NAME"))
+	if name == "" {
+		name = "SFLuv"
+	}
+	return email, name
+}
+
+// SendMass sends one copy of a mass email and returns Mailgun's id for it. In
+// notification test mode it's written to a file instead, like every other
+// email the app sends.
+func (es *EmailSender) SendMass(ctx context.Context, m MassMessage) (string, error) {
+	if NotificationTestModeEnabled() {
+		path, err := WriteTestEmailNotification(m.To, m.ToName, m.Subject, m.HTML, m.FromEmail, m.FromName, nil)
+		return "test-mode", errorWithPath(err, path)
+	}
+	if es == nil || es.mg == nil {
+		return "", fmt.Errorf("email sender is not configured")
+	}
+	to := m.To
+	if strings.TrimSpace(m.ToName) != "" {
+		to = (&netmail.Address{Name: m.ToName, Address: m.To}).String()
+	}
+	msg := mailgun.NewMessage((&netmail.Address{Name: m.FromName, Address: m.FromEmail}).String(), m.Subject, m.Text, to)
+	msg.SetHTML(m.HTML)
+	if reply := strings.TrimSpace(m.ReplyTo); reply != "" {
+		msg.SetReplyTo(reply)
+	}
+	for k, v := range m.Headers {
+		msg.AddHeader(k, v)
+	}
+	if len(m.Tags) > 0 {
+		_ = msg.AddTag(m.Tags...)
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, id, err := es.mg.Send(sendCtx, msg)
+	return id, err
+}
+
+func errorWithPath(err error, path string) error {
+	if err != nil {
+		return fmt.Errorf("writing the test email to %s: %w", path, err)
+	}
+	return nil
+}
+
+// MassSendRetryable reports whether a failed send is worth trying again:
+// Mailgun was busy or briefly unavailable, rather than refusing the message.
+func MassSendRetryable(err error) bool {
+	var unexpected *mailgun.UnexpectedResponseError
+	if errors.As(err, &unexpected) {
+		return unexpected.Actual == 429 || unexpected.Actual >= 500
+	}
+	// No response at all (a timeout, a dropped connection) is worth a retry.
+	return err != nil
 }
 
 func BuildStyledEmail(title, subtitle, contentHTML string) string {

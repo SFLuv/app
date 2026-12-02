@@ -6,6 +6,7 @@ import { useState, useEffect } from "react"
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PageHeader, pageTabsListClass } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -173,19 +174,22 @@ export default function OpportunityDetailPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="outline" onClick={() => router.push("/your-opportunities")}>
-          <ArrowLeft className="mr-2 h-4 w-4" /> Back to Opportunities
-        </Button>
-        <h1 className="text-3xl font-bold text-black dark:text-white">{opportunity.title}</h1>
-      </div>
-
-      <Tabs defaultValue="details" value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-2 mb-2">
-          <TabsTrigger value="details">Opportunity Details</TabsTrigger>
-          <TabsTrigger value="volunteers">Registered Volunteers</TabsTrigger>
-        </TabsList>
+    <Tabs defaultValue="details" value={activeTab} onValueChange={setActiveTab}>
+      <PageHeader
+        title={opportunity.title}
+        tabs={
+          <TabsList className={pageTabsListClass}>
+            <TabsTrigger value="details">Opportunity Details</TabsTrigger>
+            <TabsTrigger value="volunteers">Registered Volunteers</TabsTrigger>
+          </TabsList>
+        }
+        actions={
+          <Button variant="outline" onClick={() => router.push("/your-opportunities")}>
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back to Opportunities
+          </Button>
+        }
+      />
+      <div className="space-y-6">
 
         <TabsContent value="details">
           <Card className="bg-white dark:bg-[#2a2a2a]">
@@ -405,7 +409,7 @@ export default function OpportunityDetailPage() {
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
-    </div>
+      </div>
+    </Tabs>
   )
 }

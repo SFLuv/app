@@ -64,6 +64,7 @@ export function MemberDirectory({
   onTransferSuperadmin,
   onChanged,
   administrativeEndpoint,
+  crmEndpoint,
   title = "Members",
   description,
 }: {
@@ -84,6 +85,8 @@ export function MemberDirectory({
    * appear there at all.
    */
   administrativeEndpoint?: string
+  /** Where the SFLuv-only CRM grants are written; own-organization only, like the above. */
+  crmEndpoint?: string
   title?: string
   description?: string
 }) {
@@ -157,7 +160,7 @@ export function MemberDirectory({
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <CardTitle className="flex items-center gap-2 text-base text-black dark:text-white">
+            <CardTitle className="flex items-center gap-2 text-lg text-black dark:text-white">
               <Users className="h-4 w-4" /> {title}
               <InfoTip>
                 {description ??
@@ -312,6 +315,10 @@ export function MemberDirectory({
         administrative={permissions?.administrative}
         canEditAdministrative={permissions?.can_edit_administrative === true && Boolean(administrativeEndpoint)}
         administrativeEndpoint={administrativeEndpoint}
+        crm={permissions?.crm}
+        canEditCrm={permissions?.can_edit_crm === true && Boolean(crmEndpoint)}
+        canGrantCrmAdmin={permissions?.can_grant_crm_admin === true}
+        crmEndpoint={crmEndpoint}
         onTransferSuperadmin={onTransferSuperadmin}
         onSaved={() => {
           onChanged()

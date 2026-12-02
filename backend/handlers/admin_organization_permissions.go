@@ -96,7 +96,7 @@ func (a *AppService) AdminGetOrganizationPermissions(w http.ResponseWriter, r *h
 		} else {
 			for _, capability := range grants[member.UserId] {
 				if roleType, known := structs.CapabilityRoleType(capability); known &&
-					roleType != structs.OrgRoleTypeAdministrative {
+					!structs.IsHouseOnlyRoleType(roleType) {
 					entry.Granted = append(entry.Granted, capability)
 				}
 			}
@@ -160,7 +160,7 @@ func (a *AppService) AdminSetOrganizationMemberPermissions(w http.ResponseWriter
 	}
 	for _, capability := range req.Granted {
 		roleType, known := structs.CapabilityRoleType(capability)
-		if !known || roleType == structs.OrgRoleTypeAdministrative || !slices.Contains(approved, roleType) {
+		if !known || structs.IsHouseOnlyRoleType(roleType) || !slices.Contains(approved, roleType) {
 			http.Error(w, "unknown or unavailable capability: "+capability, http.StatusBadRequest)
 			return
 		}

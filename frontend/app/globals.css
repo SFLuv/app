@@ -32,6 +32,12 @@
     --input: 200 14% 88%;
     --ring: 4 72% 60%;
 
+    /* Headers: the sidebar, a page's sticky header and the band behind a
+       card's title. A shade darker than the page and the cards, so what a
+       thing is called stands apart from what it holds. */
+    --header: 24 26% 93%;
+    --header-foreground: 194 69% 14%;
+
     --sidebar-background: 20 34% 95%;
     --sidebar-foreground: 223 17% 17%;
     --sidebar-primary: 4 76% 63%;
@@ -82,6 +88,9 @@
     --border: 220 16% 24%;
     --input: 220 16% 25%;
     --ring: 4 72% 60%;
+
+    --header: 222 24% 8%;
+    --header-foreground: 0 0% 98%;
 
     --sidebar-background: 222 24% 12%;
     --sidebar-foreground: 0 0% 98%;

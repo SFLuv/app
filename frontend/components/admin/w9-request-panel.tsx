@@ -124,7 +124,7 @@ export function W9RequestPanel() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-xl">
+        <CardTitle className="flex items-center gap-2 text-2xl">
           <FileText className="h-6 w-6" />
           Request a W-9
           <InfoTip>

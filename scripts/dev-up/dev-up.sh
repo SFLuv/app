@@ -513,6 +513,21 @@ menu_clear_pranks() {
   fi
 }
 
+# The mock Gmail's control panel, served by the backend. It lists the mock
+# mailboxes and can deliver a new message, revoke a connection (the CRM then
+# asks to reconnect), rate-limit a mailbox, or reset it, and offers its
+# correspondents as a CSV for the CRM's import so suggestions have contacts
+# to match.
+menu_mock_gmail() {
+  local url="http://localhost:${BACKEND_PORT}/dev/gmail/"
+  if ! curl -fsS -o /dev/null "$url" 2>/dev/null; then
+    c_yellow "  the mock isn't answering at $url — is the backend up with CRM_MAIL_PROVIDER=mock?"
+    return
+  fi
+  echo "  $url"
+  command -v open >/dev/null 2>&1 && open "$url"
+}
+
 run_menu() {
   APP_DB="${APP_DB_NAME:-app}"
   "${PSQL[@]}" -d "$APP_DB" -c "SELECT 1" >/dev/null 2>&1 \
@@ -526,6 +541,7 @@ run_menu() {
       echo "  3) Clear pranks"
     fi
     echo "  4) Trigger a notification (preview any kind, then acknowledge it)"
+    echo "  5) Open the mock Gmail controls (deliver mail, revoke, rate-limit)"
     echo "  q) Quit"
     printf "select: "; local sel; read -r sel
     case "$sel" in
@@ -533,6 +549,7 @@ run_menu() {
       2) menu_set_prank ;;
       3) if pranks_active; then menu_clear_pranks; else c_yellow "  no active pranks."; fi ;;
       4) menu_trigger_notification ;;
+      5) menu_mock_gmail ;;
       q|Q|"") break ;;
       *) c_yellow "  unknown selection" ;;
     esac
@@ -1462,7 +1479,33 @@ if [[ "$RUN_BACKEND" -eq 1 ]]; then
     "WORKFLOW_MAINTENANCE_INTERVAL=${WORKFLOW_MAINTENANCE_INTERVAL:-}"
     "ENV_FILE=/dev/null"
   )
-  printf '%s\n' "${BACKEND_ENV[@]}" > "$TMP_DIR/backend.dev.env"
+  # CRM Gmail. The mock is the default: the backend serves Google sign-in and
+  # the Gmail API itself from /dev/gmail, with seeded mailboxes, so the inbox,
+  # linking, sending and the background mail jobs all run with no Google
+  # account. Its mailboxes and connections persist in tmp/, across restarts.
+  # CRM_MAIL_PROVIDER=google with GOOGLE_CLIENT_ID/SECRET from a real OAuth
+  # client (redirect https://localhost:3000/crm/mail/callback) talks to Gmail.
+  #
+  # Connections are sealed with CONNECTORS_ENCRYPTION_KEY. A throwaway one is
+  # minted into tmp/ once and kept, because a new key on every boot would
+  # orphan every connection made before it.
+  CONNECTORS_KEY_FILE="$TMP_DIR/connectors.key"
+  if [[ -z "${CONNECTORS_ENCRYPTION_KEY:-}" ]]; then
+    if [[ ! -s "$CONNECTORS_KEY_FILE" ]]; then
+      (umask 077; openssl rand -hex 32 > "$CONNECTORS_KEY_FILE")
+    fi
+    CONNECTORS_ENCRYPTION_KEY="$(tr -d '[:space:]' < "$CONNECTORS_KEY_FILE")"
+  fi
+  CRM_MAIL_PROVIDER="${CRM_MAIL_PROVIDER:-mock}"
+  BACKEND_ENV+=(
+    "CRM_MAIL_PROVIDER=$CRM_MAIL_PROVIDER"
+    "CRM_MAIL_MOCK_STATE=$TMP_DIR/mock-gmail.json"
+    "CRM_MAIL_DOMAIN=${CRM_MAIL_DOMAIN:-sfluv.org}"
+    "CONNECTORS_ENCRYPTION_KEY=$CONNECTORS_ENCRYPTION_KEY"
+    "GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}"
+    "GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}"
+  )
+  printf '%s\n' "${BACKEND_ENV[@]}" | grep -v '^CONNECTORS_ENCRYPTION_KEY=' > "$TMP_DIR/backend.dev.env"
   start_bg backend "$ROOT/backend" "$LOG_DIR/backend.log" env "${BACKEND_ENV[@]}" go run ./cmd/server
   wait_for "http://localhost:$BACKEND_PORT/config" "backend" 180 "${PIDS[${#PIDS[@]}-1]}" "$LOG_DIR/backend.log" || exit 1
 else
@@ -1661,6 +1704,8 @@ echo "  Engine     $ENGINE_URL"
 echo "  Paymaster  $PAYMASTER_ADDRESS (sponsor: $PAYER_ADDRESS)"
 [[ "$RUN_PONDER" -eq 1 ]]   && echo "  Ponder     http://localhost:$PONDER_PORT"
 [[ "$RUN_BACKEND" -eq 1 ]]  && echo "  Backend    http://localhost:$BACKEND_PORT"
+[[ "$RUN_BACKEND" -eq 1 && "${CRM_MAIL_PROVIDER:-mock}" == "mock" ]] \
+  && echo "  Mock Gmail http://localhost:$BACKEND_PORT/dev/gmail/  (the CRM inbox; nothing reaches Google)"
 [[ "$RUN_FRONTEND" -eq 1 ]] && echo "  Frontend   https://localhost:$FRONTEND_PORT"
 [[ "$RUN_WEBPAGE" -eq 1 ]]  && echo "  Webpage    http://localhost:$WEBPAGE_PORT  (volunteers: /volunteers)"
 echo "  Config     tmp/local-community-config.json"

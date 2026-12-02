@@ -29,6 +29,11 @@ const (
 type oauthServer struct {
 	store     *oauthStore
 	authority adminAuthority
+	// crm decides CRM agent access; nil means the CRM endpoint is off.
+	crm crmAuthority
+	// lookupTokenScoped resolves a token to its owner and scope. When nil
+	// (tests), lookupToken is used and the token is taken as an admin one.
+	lookupTokenScoped func(ctx context.Context, token string) (string, string, error)
 	// validatePrivy resolves a Privy access token to a user DID. Defaults to the
 	// app's shared validator; overridden in tests.
 	validatePrivy func(token string) (string, error)
@@ -40,15 +45,17 @@ type oauthServer struct {
 	authorizeURL string // frontend page that performs the Privy login step
 }
 
-func newOAuthServer(db *pgxpool.Pool, authority adminAuthority) *oauthServer {
+func newOAuthServer(db *pgxpool.Pool, authority adminAuthority, crm crmAuthority) *oauthServer {
 	store := &oauthStore{db: db}
 	return &oauthServer{
-		store:         store,
-		authority:     authority,
-		validatePrivy: middleware.ValidatePrivyToken,
-		lookupToken:   store.validateAccessToken,
-		baseURL:       resolveMCPBaseURL(),
-		authorizeURL:  resolveMCPAuthorizeURL(),
+		store:             store,
+		authority:         authority,
+		crm:               crm,
+		lookupTokenScoped: store.validateAccessTokenScoped,
+		validatePrivy:     middleware.ValidatePrivyToken,
+		lookupToken:       store.validateAccessToken,
+		baseURL:           resolveMCPBaseURL(),
+		authorizeURL:      resolveMCPAuthorizeURL(),
 	}
 }
 
@@ -81,13 +88,22 @@ func resolveMCPAuthorizeURL() string {
 // registerRoutes mounts the OAuth + discovery endpoints and the bearer-gated MCP
 // handler. The discovery/authorize/token/complete endpoints are intentionally
 // unauthenticated at the HTTP layer; each enforces its own checks.
-func (o *oauthServer) registerRoutes(r chi.Router, mcpHandler http.Handler) {
+func (o *oauthServer) registerRoutes(r chi.Router, mcpHandler http.Handler, crmHandler http.Handler) {
 	r.Get("/.well-known/oauth-protected-resource", o.protectedResourceMetadata)
 	r.Get("/.well-known/oauth-protected-resource/mcp", o.protectedResourceMetadata)
+	if crmHandler != nil && o.crm != nil {
+		r.Get("/.well-known/oauth-protected-resource/mcp/crm", o.crmResourceMetadata)
+		// Registered before /mcp/* so the CRM endpoint is never served by
+		// the admin gate.
+		crmGated := o.requireBearerFor(audienceCRM, crmHandler)
+		r.Handle("/mcp/crm", crmGated)
+		r.Handle("/mcp/crm/*", crmGated)
+	}
 	r.Get("/.well-known/oauth-authorization-server", o.authorizationServerMetadata)
 	r.Post("/oauth/register", o.registerClient)
 	r.Get("/oauth/authorize", o.authorize)
 	r.Post("/oauth/mcp/complete", o.complete)
+	r.Get("/oauth/mcp/login-info", o.loginInfo)
 	r.Post("/oauth/token", o.token)
 
 	gated := o.requireBearer(mcpHandler)
@@ -105,6 +121,27 @@ func (o *oauthServer) protectedResourceMetadata(w http.ResponseWriter, _ *http.R
 	})
 }
 
+func (o *oauthServer) crmResourceMetadata(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"resource":                 o.baseURL + "/mcp/crm",
+		"authorization_servers":    []string{o.baseURL},
+		"bearer_methods_supported": []string{"header"},
+		"scopes_supported":         []string{crmScope},
+		"resource_name":            "SFLUV CRM (read-only)",
+	})
+}
+
+// allowed checks a person may hold a token for an audience, live.
+func (o *oauthServer) allowed(ctx context.Context, audience, userDID string) bool {
+	if !o.authority.UserIsActive(ctx, userDID) {
+		return false
+	}
+	if audience == audienceCRM {
+		return o.crm != nil && o.crm.CRMAgentAllowed(ctx, userDID)
+	}
+	return o.authority.IsAdmin(ctx, userDID)
+}
+
 func (o *oauthServer) authorizationServerMetadata(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                o.baseURL,
@@ -115,7 +152,7 @@ func (o *oauthServer) authorizationServerMetadata(w http.ResponseWriter, _ *http
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
-		"scopes_supported":                      []string{oauthScope},
+		"scopes_supported":                      []string{oauthScope, crmScope},
 	})
 }
 
@@ -183,7 +220,22 @@ func (o *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 		redirectOAuthError(w, r, redirectURI, state, "invalid_scope")
 		return
 	}
-	if resource := strings.TrimSpace(q.Get("resource")); resource != "" && resource != o.baseURL+"/mcp" {
+	// The scope picks the endpoint; a resource, when named, must agree.
+	scope := normalizeScope(q.Get("scope"))
+	resource := strings.TrimSpace(q.Get("resource"))
+	if resource == o.baseURL+"/mcp/crm" && strings.TrimSpace(q.Get("scope")) == "" {
+		scope = crmScope
+	}
+	audience := audienceOfScope(scope)
+	wantResource := o.baseURL + "/mcp"
+	if audience == audienceCRM {
+		wantResource = o.baseURL + "/mcp/crm"
+		if o.crm == nil {
+			redirectOAuthError(w, r, redirectURI, state, "invalid_scope")
+			return
+		}
+	}
+	if resource != "" && resource != wantResource {
 		redirectOAuthError(w, r, redirectURI, state, "invalid_target")
 		return
 	}
@@ -199,8 +251,8 @@ func (o *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 		RedirectURI:   redirectURI,
 		ClientState:   state,
 		CodeChallenge: codeChallenge,
-		Scope:         q.Get("scope"),
-		Resource:      q.Get("resource"),
+		Scope:         scope,
+		Resource:      wantResource,
 	}
 	if err := o.store.storeLoginState(r.Context(), loginState, rec, oauthStateLifetime); err != nil {
 		redirectOAuthError(w, r, redirectURI, state, "server_error")
@@ -245,15 +297,19 @@ func (o *oauthServer) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if !o.authority.UserIsActive(ctx, userDID) || !o.authority.IsAdmin(ctx, userDID) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "not_admin"})
-		return
-	}
 
 	// One-time login state → the pending OAuth request context.
 	login, err := o.store.consumeLoginState(ctx, body.LoginState)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "expired_login"})
+		return
+	}
+	if audience := audienceOfScope(login.Scope); !o.allowed(ctx, audience, userDID) {
+		code := "not_admin"
+		if audience == audienceCRM {
+			code = "not_allowed_crm"
+		}
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": code})
 		return
 	}
 
@@ -276,6 +332,22 @@ func (o *oauthServer) complete(w http.ResponseWriter, r *http.Request) {
 	redirect.RawQuery = rv.Encode()
 
 	writeJSON(w, http.StatusOK, map[string]string{"redirect_url": redirect.String()})
+}
+
+// loginInfo tells the sign-in page whether a pending sign-in is for the admin
+// reports or the CRM. It reveals nothing else, and the state stays unused.
+func (o *oauthServer) loginInfo(w http.ResponseWriter, r *http.Request) {
+	state := strings.TrimSpace(r.URL.Query().Get("login_state"))
+	if state == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		return
+	}
+	scope, err := o.store.peekLoginScope(r.Context(), state)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "expired_login"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"audience": audienceOfScope(scope)})
 }
 
 // token exchanges an authorization code (with PKCE) or a refresh token for a
@@ -312,8 +384,8 @@ func (o *oauthServer) tokenAuthCode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 		return
 	}
-	// Re-check admin at token issuance too.
-	if !o.authority.UserIsActive(ctx, authCode.UserDID) || !o.authority.IsAdmin(ctx, authCode.UserDID) {
+	// Re-check access at token issuance too.
+	if !o.allowed(ctx, audienceOfScope(authCode.Scope), authCode.UserDID) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "access_denied"})
 		return
 	}
@@ -333,8 +405,8 @@ func (o *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 		return
 	}
-	// Admin may have been revoked since the last refresh.
-	if !o.authority.UserIsActive(ctx, rec.UserDID) || !o.authority.IsAdmin(ctx, rec.UserDID) {
+	// Access may have been revoked since the last refresh.
+	if !o.allowed(ctx, audienceOfScope(rec.Scope), rec.UserDID) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "access_denied"})
 		return
 	}
@@ -358,29 +430,63 @@ func (o *oauthServer) issueTokens(w http.ResponseWriter, _ *http.Request, client
 	})
 }
 
-// requireBearer gates the MCP handler: the caller must present a valid,
+// requireBearer gates the admin MCP handler: the caller must present a valid,
 // non-expired AS-issued access token whose owner is STILL a live SFLUV admin.
 func (o *oauthServer) requireBearer(next http.Handler) http.Handler {
+	return o.requireBearerFor(audienceAdmin, next)
+}
+
+type crmUserKey struct{}
+
+// crmUserFrom is the signed-in person on a CRM MCP request.
+func crmUserFrom(ctx context.Context) string {
+	id, _ := ctx.Value(crmUserKey{}).(string)
+	return id
+}
+
+// requireBearerFor gates one endpoint on a token issued for it, whose owner
+// still has access to it.
+func (o *oauthServer) requireBearerFor(audience string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := bearerToken(r)
 		if token == "" {
-			o.unauthorized(w)
+			o.unauthorizedFor(w, audience)
 			return
 		}
-		userDID, err := o.lookupToken(r.Context(), token)
-		if err != nil {
-			o.unauthorized(w)
+		var userDID, scope string
+		var err error
+		if o.lookupTokenScoped != nil {
+			userDID, scope, err = o.lookupTokenScoped(r.Context(), token)
+		} else {
+			userDID, err = o.lookupToken(r.Context(), token)
+			scope = oauthScope
+		}
+		if err != nil || audienceOfScope(scope) != audience {
+			o.unauthorizedFor(w, audience)
 			return
 		}
-		if !o.authority.UserIsActive(r.Context(), userDID) || !o.authority.IsAdmin(r.Context(), userDID) {
-			o.unauthorized(w)
+		if !o.allowed(r.Context(), audience, userDID) {
+			o.unauthorizedFor(w, audience)
 			return
+		}
+		if audience == audienceCRM {
+			r = r.WithContext(context.WithValue(r.Context(), crmUserKey{}, userDID))
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
 func (o *oauthServer) unauthorized(w http.ResponseWriter) {
+	o.unauthorizedFor(w, audienceAdmin)
+}
+
+func (o *oauthServer) unauthorizedFor(w http.ResponseWriter, audience string) {
+	if audience == audienceCRM {
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(
+			`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp/crm", scope="%s"`, o.baseURL, crmScope))
+		http.Error(w, "unauthorized: SFLUV CRM OAuth token required", http.StatusUnauthorized)
+		return
+	}
 	w.Header().Set("WWW-Authenticate", fmt.Sprintf(
 		`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="%s"`, o.baseURL, oauthScope))
 	http.Error(w, "unauthorized: SFLUV admin OAuth token required", http.StatusUnauthorized)

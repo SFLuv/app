@@ -69,7 +69,7 @@ export function LocationTransactions({ locationId, locationName, tillWallet }: L
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
         <div>
-          <CardTitle className="text-base">Transactions</CardTitle>
+          <CardTitle className="text-lg">Transactions</CardTitle>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={() => void load(page)} disabled={loading}>
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}

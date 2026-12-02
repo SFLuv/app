@@ -730,7 +730,7 @@ export default function WalletDetailsPage() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle className="text-base sm:text-lg">Recent Activity</CardTitle>
+                  <CardTitle className="text-lg sm:text-lg">Recent Activity</CardTitle>
                 </div>
                 <Button
                   variant="ghost"

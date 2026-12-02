@@ -34,6 +34,19 @@ const (
 // It is stored in the same grants table under this role_type.
 const OrgRoleTypeAdministrative = "administrative"
 
+// OrgRoleTypeCRM is the CRM section: like the administrative one, it is not an
+// organization_roles role_type, exists only inside the house organization, and
+// is stored in the same grants table under this role_type.
+const OrgRoleTypeCRM = "crm"
+
+// IsHouseOnlyRoleType reports whether a capability group exists only inside the
+// house organization. Those groups are never inherited, never carried in on an
+// invite, and never shown or written through a partner organization's
+// permission screens.
+func IsHouseOnlyRoleType(roleType string) bool {
+	return roleType == OrgRoleTypeAdministrative || roleType == OrgRoleTypeCRM
+}
+
 // ── Capability keys ──────────────────────────────────────────────────────────
 
 // Supervisor.
@@ -86,6 +99,32 @@ const (
 	CapAdminOrgMembers     = "admin.orgs.members"
 	CapAdminProtocolView   = "admin.protocol.view"
 	CapAdminProtocolRotate = "admin.protocol.rotate"
+)
+
+// CRM (SFLuv only). Records in the CRM are personal to whoever created them;
+// these decide what a person may do there at all, and access to each record
+// narrows it further.
+const (
+	// CapCRMAll is every CRM capability except CapCRMAdmin, which is the
+	// superadmin's to hand out one person at a time.
+	CapCRMAll = "crm.all"
+	// CapCRMView opens the CRM. Holding any CRM capability implies it, so a
+	// person can never be granted something they have no way to reach.
+	CapCRMView     = "crm.view"
+	CapCRMEdit     = "crm.edit"
+	CapCRMMail     = "crm.mail"
+	CapCRMDelete   = "crm.delete"
+	CapCRMImport   = "crm.import"
+	CapCRMExport   = "crm.export"
+	CapCRMSettings = "crm.settings"
+	CapCRMAgents   = "crm.agents"
+	// CapCRMMassEmail sends mail to whole email groups at once, from SFLuv's
+	// own address: create, test and schedule mass email.
+	CapCRMMassEmail = "crm.mass_email"
+	// CapCRMAdmin lets someone open the CRM as another person and act with
+	// that person's access, reassign a leaver's records and see who uses the
+	// CRM. House admins do not hold it by being admins.
+	CapCRMAdmin = "crm.admin"
 )
 
 // ── The catalog ──────────────────────────────────────────────────────────────
@@ -177,6 +216,125 @@ func AdministrativeCapabilityGroup() CapabilityGroup {
 	}
 }
 
+// CRMCapabilityGroup is the CRM section. Like the administrative group it is
+// kept out of OrgCapabilityCatalog, so a partner organization can never render
+// or grant it.
+func CRMCapabilityGroup() CapabilityGroup {
+	return CapabilityGroup{
+		RoleType: OrgRoleTypeCRM,
+		Label:    "CRM",
+		Caps: []Capability{
+			{Key: CapCRMAll, Label: "Full CRM access", Hint: "Every CRM permission below except CRM admin."},
+			{Key: CapCRMView, Label: "Open the CRM", Hint: "See the CRM tab and the records other people share with you.", Read: true},
+			{Key: CapCRMEdit, Label: "Create and edit records", Hint: "Add your own contacts, organizations and deals, and edit what's shared with you at edit."},
+			{Key: CapCRMMail, Label: "Use Gmail in the CRM", Hint: "Connect sfluv.org Gmail accounts, read and send mail, and link threads to records."},
+			{Key: CapCRMDelete, Label: "Delete and merge records", Hint: "Only records they manage."},
+			{Key: CapCRMImport, Label: "Import from CSV", Hint: "Bring contacts, organizations and deals in from a spreadsheet."},
+			{Key: CapCRMExport, Label: "Export to CSV", Hint: "Download records they own or can see.", Read: true},
+			{Key: CapCRMSettings, Label: "Manage CRM settings", Hint: "Pipelines, custom fields, tags and shared templates, which everyone in the CRM uses."},
+			{Key: CapCRMAgents, Label: "Connect an AI agent", Hint: "Give an AI agent read-only access to what they can see in the CRM.", Read: true},
+			{Key: CapCRMMassEmail, Label: "Send mass email", Hint: "Write, test and schedule mass email to email groups, sent from SFLuv's no_reply address."},
+			{Key: CapCRMAdmin, Label: "CRM admin", Hint: "Open the CRM as anyone else and act with their access, recorded as an admin action; reassign a leaver's records. Only the superadmin grants this."},
+		},
+	}
+}
+
+// CRMPermissions is what one person may do in the CRM, resolved.
+type CRMPermissions struct {
+	View     bool `json:"view"`
+	Edit     bool `json:"edit"`
+	Mail     bool `json:"mail"`
+	Delete   bool `json:"delete"`
+	Import   bool `json:"import"`
+	Export   bool `json:"export"`
+	Settings bool `json:"settings"`
+	Agents   bool `json:"agents"`
+	// MassEmail sends to email groups (crm.mass_email).
+	MassEmail bool `json:"mass_email"`
+	Admin     bool `json:"admin"`
+}
+
+// Has reports one capability key.
+func (p CRMPermissions) Has(capability string) bool {
+	switch capability {
+	case CapCRMView:
+		return p.View
+	case CapCRMEdit:
+		return p.Edit
+	case CapCRMMail:
+		return p.Mail
+	case CapCRMDelete:
+		return p.Delete
+	case CapCRMImport:
+		return p.Import
+	case CapCRMExport:
+		return p.Export
+	case CapCRMSettings:
+		return p.Settings
+	case CapCRMAgents:
+		return p.Agents
+	case CapCRMMassEmail:
+		return p.MassEmail
+	case CapCRMAdmin:
+		return p.Admin
+	case CapCRMAll:
+		return p.Edit && p.Mail && p.Delete && p.Import && p.Export && p.Settings && p.Agents && p.MassEmail
+	}
+	return false
+}
+
+// Keys lists the capabilities held, for screens that show them as ticks.
+func (p CRMPermissions) Keys() []string {
+	keys := []string{}
+	for _, capability := range CRMCapabilityGroup().Caps {
+		if p.Has(capability.Key) {
+			keys = append(keys, capability.Key)
+		}
+	}
+	return keys
+}
+
+// CRMPermissionsAll is a platform admin's set: everything, CRM admin included.
+func CRMPermissionsAll() CRMPermissions {
+	return CRMPermissions{View: true, Edit: true, Mail: true, Delete: true, Import: true, Export: true, Settings: true, Agents: true, MassEmail: true, Admin: true}
+}
+
+// ResolveCRMPermissions applies the CRM rules to one house member:
+//
+//	superadmin          -> everything, CRM admin included
+//	admin               -> everything except CRM admin, which needs its grant
+//	member              -> only what is granted; crm.all covers everything but
+//	                       CRM admin, and any grant at all opens the CRM
+//
+// Unlike the platform roles there is no "inherit" here: nobody gains the CRM by
+// being a member, so turning it on changes no one's access by itself.
+// Callers must already have established the person is in the house
+// organization; a partner organization's members hold nothing here.
+func ResolveCRMPermissions(memberRole string, grants []string) CRMPermissions {
+	if memberRole == OrgRoleSuperadmin {
+		return CRMPermissionsAll()
+	}
+	held := map[string]bool{}
+	for _, grant := range grants {
+		held[grant] = true
+	}
+	all := memberRole == OrgRoleAdmin || held[CapCRMAll]
+	p := CRMPermissions{
+		Edit:      all || held[CapCRMEdit],
+		Mail:      all || held[CapCRMMail],
+		Delete:    all || held[CapCRMDelete],
+		Import:    all || held[CapCRMImport],
+		Export:    all || held[CapCRMExport],
+		Settings:  all || held[CapCRMSettings],
+		Agents:    all || held[CapCRMAgents],
+		MassEmail: all || held[CapCRMMassEmail],
+		Admin:     held[CapCRMAdmin],
+	}
+	p.View = all || held[CapCRMView] || p.Edit || p.Mail || p.Delete || p.Import ||
+		p.Export || p.Settings || p.Agents || p.MassEmail || p.Admin
+	return p
+}
+
 // AdminSiteCapabilityCredentials maps the administrative website capabilities
 // onto the credentials that actually gate site editing.
 //
@@ -197,11 +355,16 @@ func AdminSiteCapabilityCredentials() map[string]string {
 
 // ── Lookups ──────────────────────────────────────────────────────────────────
 
+// allCapabilityGroups is every group, the house-only ones included.
+func allCapabilityGroups() []CapabilityGroup {
+	return append(OrgCapabilityCatalog(), AdministrativeCapabilityGroup(), CRMCapabilityGroup())
+}
+
 // CapabilityRoleType returns the role a capability belongs to, and whether the
 // key is one the catalog knows at all. Unknown keys are rejected on write so a
 // typo cannot sit in the table looking like a grant.
 func CapabilityRoleType(key string) (string, bool) {
-	for _, group := range append(OrgCapabilityCatalog(), AdministrativeCapabilityGroup()) {
+	for _, group := range allCapabilityGroups() {
 		for _, capability := range group.Caps {
 			if capability.Key == key {
 				return group.RoleType, true
@@ -214,9 +377,8 @@ func CapabilityRoleType(key string) (string, bool) {
 // CapabilitiesForRole returns a role's capability keys, optionally only the
 // read-only ones. Used for the presets and for resolving an inheriting member.
 func CapabilitiesForRole(roleType string, readOnly bool) []string {
-	groups := append(OrgCapabilityCatalog(), AdministrativeCapabilityGroup())
 	keys := []string{}
-	for _, group := range groups {
+	for _, group := range allCapabilityGroups() {
 		if group.RoleType != roleType {
 			continue
 		}
@@ -243,4 +405,12 @@ type OrganizationMemberPermissions struct {
 	// Administrative is the SFLuv-only grant set, kept separate so a normal
 	// organization's payload never carries it.
 	Administrative []string `json:"administrative,omitempty"`
+	// CRM is the member's resolved CRM set, house organization only. Resolved,
+	// not stored rows: an admin shows every CRM capability they hold by being
+	// an admin.
+	CRM []string `json:"crm,omitempty"`
+	// CRMGranted is what is stored for them in the CRM section, which is what
+	// the screen edits. For a member it matches CRM; for an admin it is at most
+	// CRM admin, the one CRM capability an admin has to be given.
+	CRMGranted []string `json:"crm_granted,omitempty"`
 }

@@ -548,6 +548,10 @@ func NewServerHandler(ctx context.Context, pools *DBPools, appLogger *logger.Log
 		// Internal alerts, leader-only for the same shape of reason as the
 		// sweep above: the uptime poller holds its consecutive-failure count
 		// in process, so two replicas polling would each alert for one outage.
+		// CRM reminders and mail upkeep, leader-only so a reminder goes out
+		// once and Gmail is polled from one place.
+		handlers.StartCRMJobs(jobsCtx, a, appLogger)
+
 		notificationSvc.LogConfig(jobsCtx, appLogger)
 		notificationSvc.StartHousekeeping(jobsCtx)
 		uptimeSvc.Start(jobsCtx)
