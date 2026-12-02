@@ -239,6 +239,8 @@ export interface SiteFormVersion {
   summary: string
   body: string
   config: SiteFormConfig
+  /** The editor marked this version a material change: earlier signers sign again at their next event signup. */
+  requires_resign?: boolean
   saved_at: number
   saved_by: string
 }
@@ -257,9 +259,18 @@ export interface SiteFormSummary {
   updated_at: number
 }
 
+/** An upcoming volunteer event that requires a form at signup. */
+export interface SiteFormEventUse {
+  id: string
+  title: string
+  start_at: number
+}
+
 export interface SiteFormDetail extends SiteFormSummary {
   current: SiteFormVersion
   versions: SiteFormVersion[]
+  /** Upcoming events that require this form. Closing it drops the requirement. */
+  events_using?: SiteFormEventUse[]
 }
 
 export interface SiteFormRequest {
@@ -269,6 +280,8 @@ export interface SiteFormRequest {
   summary: string
   body: string
   config: SiteFormConfig
+  /** On an edit: everyone who signed an earlier version signs again at their next event signup. */
+  requires_resign?: boolean
 }
 
 export interface SiteSignatureRecord {

@@ -82,7 +82,29 @@ export function FormsEditor() {
     if (!window.confirm(`Close “${form.title}”? People will no longer be able to sign it. Existing signatures are kept.`)) return
     setBusyId(form.id)
     try {
-      await siteFetch(authFetch, `/admin/site/forms/${form.id}/close`, { method: "POST" })
+      let res = await authFetch(`/admin/site/forms/${form.id}/close`, { method: "POST" })
+      if (res.status === 409) {
+        // Upcoming events require it: say which, and ask again before closing.
+        const conflict = (await res.json().catch(() => ({}))) as {
+          reason?: string
+          events_using?: { title: string; start_at: number }[]
+        }
+        if (conflict.reason === "used_by_events") {
+          const events = (conflict.events_using ?? [])
+            .map((event) => `• ${event.title} (${new Date(event.start_at * 1000).toLocaleDateString()})`)
+            .join("\n")
+          const ok = window.confirm(
+            `“${form.title}” is tied to these upcoming events:\n\n${events}\n\n` +
+              "Making it inaccessible means volunteers will no longer have to sign it to sign up for these events. Is that okay?",
+          )
+          if (!ok) return
+          res = await authFetch(`/admin/site/forms/${form.id}/close?confirm=true`, { method: "POST" })
+        }
+      }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string }
+        throw new Error(body.message || `Something went wrong (${res.status}). Please try again.`)
+      }
       toast({ title: "The form is closed" })
       await load()
     } catch (err) {

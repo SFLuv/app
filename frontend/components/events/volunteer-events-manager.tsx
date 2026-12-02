@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { AlertTriangle, CheckCircle2, Clock, Download, Leaf, Link as LinkIcon, Loader2, Megaphone, Pencil, QrCode, XCircle, ChevronRight } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Clock, Download, Leaf, Link as LinkIcon, Loader2, Megaphone, Pencil, QrCode, Users, XCircle, ChevronRight } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { EventBlastModal } from "@/components/events/event-blast-modal"
+import { EventRosterModal } from "@/components/events/event-roster-modal"
 import { Pagination } from "@/components/opportunities/pagination"
 import { useApp } from "@/context/AppProvider"
 import { useToast } from "@/hooks/use-toast"
@@ -71,6 +72,8 @@ export interface ManagedVolunteerEvent {
   creator?: { name: string; email?: string } | null
   /** Set when an affiliate has proposed changes awaiting an admin decision. */
   pending_edit?: { requested_at: string; title?: string } | null
+  /** Waivers a volunteer signs to sign up. Only SFLuv-hosted internal sign-ups. */
+  waivers?: { form_id: string; slug: string; title: string }[]
 }
 
 interface VolunteerEventsManagerProps {
@@ -356,6 +359,7 @@ export function VolunteerEventsManager({
   const [exportSides, setExportSides] = useState<"two-sided" | "one-sided" | null>(null)
   const [openEvent, setOpenEvent] = useState<ManagedVolunteerEvent | null>(null)
   const [blastEvent, setBlastEvent] = useState<ManagedVolunteerEvent | null>(null)
+  const [rosterEvent, setRosterEvent] = useState<ManagedVolunteerEvent | null>(null)
   const [error, setError] = useState("")
   // First-load-only spinner. The poll below must never blank a list the user is
   // reading, so the placeholder is gated on whether we have ever loaded rather
@@ -1044,6 +1048,12 @@ export function VolunteerEventsManager({
                         )}
                       </Button>
                     ))}
+                  {canReview && openEvent.signup?.mode === "internal" && (
+                    <Button variant="outline" size="sm" onClick={() => setRosterEvent(openEvent)}>
+                      <Users className="mr-2 h-3.5 w-3.5" />
+                      {(openEvent.waivers?.length ?? 0) > 0 ? "Sign-ups & waivers" : "Sign-ups"}
+                    </Button>
+                  )}
                   {openEvent.review_status === "approved" && (openEvent.signup_count ?? 0) > 0 && (
                     <Button variant="outline" size="sm" disabled={busyId === openEvent.id} onClick={() => setBlastEvent(openEvent)}>
                       <Megaphone className="mr-2 h-3.5 w-3.5" />
@@ -1091,6 +1101,16 @@ export function VolunteerEventsManager({
           )}
         </DialogContent>
       </Dialog>
+
+      {rosterEvent && (
+        <EventRosterModal
+          open
+          onOpenChange={(next) => !next && setRosterEvent(null)}
+          eventId={rosterEvent.id}
+          eventTitle={rosterEvent.title}
+          ended={rosterEvent.status === "ended" || rosterEvent.status === "cancelled"}
+        />
+      )}
 
       {blastEvent && (
         <EventBlastModal

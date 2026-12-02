@@ -44,6 +44,8 @@ export function FormEditor({ formId, onBack, onSaved }: Props) {
   const [body, setBody] = useState("")
   const [config, setConfig] = useState<SiteFormConfig>(emptyFormConfig)
   const [baseline, setBaseline] = useState("")
+  // Off by default every time: re-signing is a deliberate call, never sticky.
+  const [requiresResign, setRequiresResign] = useState(false)
 
   const load = (form: SiteFormDetail) => {
     setDetail(form)
@@ -92,7 +94,7 @@ export function FormEditor({ formId, onBack, onSaved }: Props) {
   }
 
   const save = async () => {
-    const request: SiteFormRequest = { slug, kind, title, summary, body, config }
+    const request: SiteFormRequest = { slug, kind, title, summary, body, config, ...(formId !== null && requiresResign ? { requires_resign: true } : {}) }
     setSaving(true)
     try {
       const saved =
@@ -100,15 +102,19 @@ export function FormEditor({ formId, onBack, onSaved }: Props) {
           ? await siteFetch<SiteFormDetail>(authFetch, "/admin/site/forms", { method: "POST", ...jsonBody(request) })
           : await siteFetch<SiteFormDetail>(authFetch, `/admin/site/forms/${formId}`, { method: "PUT", ...jsonBody(request) })
       load(saved)
+      const resigned = requiresResign
+      setRequiresResign(false)
       const earlierSignatures = formId !== null && saved.signature_count > 0
       toast({
         title: formId === null ? "Form created" : `Saved as version ${saved.current_version}`,
         description:
           formId === null
             ? "It is closed until you open it for signing."
-            : earlierSignatures
-              ? "People who already signed keep the earlier wording they agreed to."
-              : undefined,
+            : resigned
+              ? "Marked as a material change: people who signed before will sign again at their next event signup."
+              : earlierSignatures
+                ? "People who already signed keep the earlier wording they agreed to."
+                : undefined,
       })
       onSaved(saved)
     } catch (err) {
@@ -145,6 +151,13 @@ export function FormEditor({ formId, onBack, onSaved }: Props) {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
+          {(detail?.events_using?.length ?? 0) > 0 && (
+            <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+              Volunteers sign this to sign up for {detail!.events_using!.length} upcoming{" "}
+              {detail!.events_using!.length === 1 ? "event" : "events"}:{" "}
+              {detail!.events_using!.map((event) => event.title).join(", ")}.
+            </p>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="form-title">Title</Label>
@@ -378,6 +391,25 @@ export function FormEditor({ formId, onBack, onSaved }: Props) {
         </CardContent>
       </Card>
 
+      {formId !== null && kind === "waiver" && detail && detail.signature_count > 0 && dirty && (
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={requiresResign}
+            onChange={(e) => setRequiresResign(e.target.checked)}
+          />
+          <span>
+            This is a material change.
+            <span className="block text-xs text-muted-foreground">
+              Everyone who signed an earlier version will have to sign this one the next time they sign up for an
+              event that requires it. Leave unticked for typo fixes and rewording that doesn't change what people
+              agree to.
+            </span>
+          </span>
+        </label>
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
         <Button onClick={save} disabled={saving || (!dirty && formId !== null) || title.trim() === "" || body.trim() === ""}>
           {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -403,6 +435,7 @@ export function FormEditor({ formId, onBack, onSaved }: Props) {
                     <p className="text-sm font-medium">
                       Version {v.version}
                       {v.version === detail.current_version && " (current)"}
+                      {v.requires_resign && " · material change, signers re-sign"}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {v.saved_by || "Unknown"} · {formatWhen(v.saved_at)}

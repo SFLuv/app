@@ -54,6 +54,17 @@ export interface VolunteerEventDraft {
   }
   /** Cover photos already staged. The server attaches them as it inserts. */
   photo_ids?: string[]
+  /**
+   * Waivers a volunteer must sign to sign up, in order. Admin only, and only
+   * sent when the waiver picker is shown; omitted leaves them unchanged.
+   */
+  waiver_form_ids?: string[]
+}
+
+/** A waiver that can be attached: open on the public Forms & waivers page. */
+export interface WaiverOption {
+  id: string
+  title: string
 }
 
 interface AddVolunteerEventModalProps {
@@ -83,6 +94,11 @@ interface AddVolunteerEventModalProps {
    * those photos are shown but cannot be removed from this form.
    */
   removeExistingPhoto?: (photoId: string) => Promise<void>
+  /**
+   * Open waivers from Forms & waivers. Passing this (admins only) shows the
+   * waiver picker; affiliates never see it.
+   */
+  waiverOptions?: WaiverOption[]
 }
 
 /**
@@ -126,6 +142,10 @@ export interface EditableVolunteerEvent {
   } | null
   /** Photos the event already has, shown so the editor knows what is there. */
   cover_photos?: { id: string; url: string; position: number }[]
+  /** Who hosts it. Waivers can only go on events SFLuv hosts. */
+  organizer?: { type?: string }
+  /** Waivers attached now, so the picker starts from them. */
+  waivers?: { form_id: string; title: string }[]
 }
 
 /**
@@ -180,6 +200,7 @@ export function AddVolunteerEventModal({
   submitLabel = "Create event",
   editEvent,
   removeExistingPhoto,
+  waiverOptions,
 }: AddVolunteerEventModalProps) {
   const { user } = useApp()
   // Shown read-only so the organizer can see their identity is recorded
@@ -196,6 +217,14 @@ export function AddVolunteerEventModal({
   const [signupMode, setSignupMode] = useState<"none" | "external" | "internal">("internal")
   const [visibility, setVisibility] = useState<"public" | "unlisted">("public")
   const [signupUrl, setSignupUrl] = useState("")
+  const [waiverIds, setWaiverIds] = useState<string[]>([])
+  // What the event had when the form opened. The list is only sent when it
+  // changes, so an edit to something else never touches the waivers (a closed
+  // waiver stays attached, and comes back into force if it is reopened).
+  const [initialWaiverIds, setInitialWaiverIds] = useState<string[]>([])
+  // Admins only, and only on events SFLuv hosts: a partner's event keeps the
+  // partner's own paperwork.
+  const canAttachWaivers = waiverOptions !== undefined && editEvent?.organizer?.type !== "affiliate"
   const [frequency, setFrequency] = useState<"none" | "daily" | "weekly" | "monthly">("none")
   const [monthlyMode, setMonthlyMode] = useState<"day_of_month" | "day_of_week">("day_of_month")
   const [weekOfMonth, setWeekOfMonth] = useState(1)
@@ -256,6 +285,9 @@ export function AddVolunteerEventModal({
     const mode = editEvent.signup?.mode
     setSignupMode(mode === "none" || mode === "external" ? mode : "internal")
     setSignupUrl(editEvent.signup?.url ?? "")
+    const attachedIds = (editEvent.waivers ?? []).map((waiver) => waiver.form_id)
+    setWaiverIds(attachedIds)
+    setInitialWaiverIds(attachedIds)
 
     const rule = editEvent.recurrence
     const ruleFrequency = rule?.frequency
@@ -288,6 +320,8 @@ export function AddVolunteerEventModal({
     setSignupMode("internal")
     setVisibility("public")
     setSignupUrl("")
+    setWaiverIds([])
+    setInitialWaiverIds([])
     setFrequency("none")
     setMonthlyMode("day_of_month")
     setWeekOfMonth(1)
@@ -463,6 +497,10 @@ export function AddVolunteerEventModal({
       signup_mode: signupMode,
       visibility,
       ...(signupMode === "external" ? { signup_url: signupUrl.trim() } : {}),
+      // Waivers only gate sign-ups managed here, so any other mode clears them.
+      ...(canAttachWaivers && (signupMode !== "internal" || waiverIds.join() !== initialWaiverIds.join())
+        ? { waiver_form_ids: signupMode === "internal" ? waiverIds : [] }
+        : {}),
       ...(useCustomCutoff
         ? {
             qr_live_offset_hours: Number(qrLiveOffsetHours),
@@ -903,6 +941,15 @@ export function AddVolunteerEventModal({
             )}
           </div>
 
+          {canAttachWaivers && (
+            <WaiverPicker
+              options={waiverOptions ?? []}
+              selected={waiverIds}
+              onChange={setWaiverIds}
+              signupMode={signupMode}
+            />
+          )}
+
           {error !== "" && <p className="text-sm text-destructive">{error}</p>}
         </div>
 
@@ -917,5 +964,61 @@ export function AddVolunteerEventModal({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * Picks the waivers a volunteer must sign to sign up. Only open waivers can be
+ * attached: every event waiver is also readable on the public Forms page.
+ */
+function WaiverPicker({
+  options,
+  selected,
+  onChange,
+  signupMode,
+}: {
+  options: WaiverOption[]
+  selected: string[]
+  onChange: (ids: string[]) => void
+  signupMode: "none" | "external" | "internal"
+}) {
+  if (signupMode !== "internal") {
+    return selected.length > 0 ? (
+      <p className="text-xs text-muted-foreground">
+        Waivers only apply to sign-ups managed in SFLuv, so saving with this sign-up option removes them.
+      </p>
+    ) : null
+  }
+
+  const toggle = (id: string, checked: boolean) =>
+    onChange(checked ? [...selected.filter((x) => x !== id), id] : selected.filter((x) => x !== id))
+
+  return (
+    <div className="space-y-2">
+      <Label className="flex items-center gap-1">
+        Waivers to sign
+        <InfoTip>
+          Volunteers sign each of these as part of signing up, unless they have already signed it. Only
+          waivers that are open in Website → Forms &amp; waivers can be attached.
+        </InfoTip>
+      </Label>
+      {options.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No open waivers yet. Create and open one in Website → Forms &amp; waivers first.
+        </p>
+      ) : (
+        <div className="space-y-2 rounded-md border p-3">
+          {options.map((option) => (
+            <label key={option.id} className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={selected.includes(option.id)}
+                onCheckedChange={(checked) => toggle(option.id, checked === true)}
+              />
+              {option.title}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
