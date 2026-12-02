@@ -921,6 +921,9 @@ var (
 )
 
 type VolunteerSignupParams struct {
+	// Id is used when set, so waiver signatures can name the signup they
+	// belong to before it is written. Otherwise one is generated.
+	Id        string
 	EventId   string
 	UserId    *string
 	Email     string
@@ -987,7 +990,10 @@ func (s *BotDB) CreateVolunteerSignup(ctx context.Context, p *VolunteerSignupPar
 		return nil, ErrSignupEventFull
 	}
 
-	id := uuid.NewString()
+	id := p.Id
+	if id == "" {
+		id = uuid.NewString()
+	}
 	cancelToken := uuid.NewString()
 
 	// Portal signups are held but not counted as confirmed until the emailed
@@ -1276,6 +1282,14 @@ func (s *BotDB) CreateRecurringSuccessor(ctx context.Context, previous *Voluntee
 	`, id, startAt, endAt, qrLiveAt, nullableUnix(qrExpiresAt), funded, fundingStatus, previous.Id)
 	if err != nil {
 		return "", fmt.Errorf("error creating recurring successor: %s", err)
+	}
+
+	// A series keeps its waivers: the next occurrence requires the same ones.
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO event_waivers (event_id, form_id, position)
+		SELECT $1, form_id, position FROM event_waivers WHERE event_id = $2;
+	`, id, previous.Id); err != nil {
+		return "", fmt.Errorf("error copying waivers to recurring successor: %s", err)
 	}
 
 	if funded {

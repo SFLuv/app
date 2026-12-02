@@ -2947,6 +2947,13 @@ var schemaMigrations = []SchemaMigration{
 			return migrateNotificationTeamRouting(ctx, pools)
 		},
 	},
+	{
+		Version:     "1.89",
+		Description: "event waivers: waivers attached to SFLuv-hosted volunteer events and signed at signup; signatures matched to people",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateEventWaivers(ctx, pools)
+		},
+	},
 }
 
 // migrateW9TINMismatchCount adds the count of failed TIN matches per filing.

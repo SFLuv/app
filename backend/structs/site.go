@@ -343,8 +343,11 @@ type SiteFormVersion struct {
 	Summary string         `json:"summary"`
 	Body    string         `json:"body"`
 	Config  SiteFormConfig `json:"config"`
-	SavedAt int64          `json:"saved_at"`
-	SavedBy string         `json:"saved_by"`
+	// The editor marked this version a material change: earlier signatures no
+	// longer cover event signups.
+	RequiresResign bool   `json:"requires_resign"`
+	SavedAt        int64  `json:"saved_at"`
+	SavedBy        string `json:"saved_by"`
 }
 
 type SiteFormSummary struct {
@@ -366,9 +369,17 @@ type SiteFormDetail struct {
 	SiteFormSummary
 	Current  SiteFormVersion    `json:"current"`
 	Versions []*SiteFormVersion `json:"versions"`
+	// Upcoming volunteer events that require this form at signup. Closing
+	// the form drops the requirement from all of them.
+	EventsUsing []SiteFormEventUse `json:"events_using"`
 }
 
 type SiteFormRequest struct {
+	// RequiresResign marks an edit as a material change: everyone who signed
+	// an earlier version must sign again before their next event signup.
+	// Only read on an edit, and only stored with a new version.
+	RequiresResign bool `json:"requires_resign"`
+
 	Slug    string         `json:"slug"`
 	Kind    string         `json:"kind"`
 	Title   string         `json:"title"`
@@ -499,8 +510,8 @@ type SitePastEvent struct {
 	// a Past events tile. Decides which permission may edit it.
 	SeriesKey *string `json:"-"`
 	RemovedAt *int64  `json:"removed_at"`
-	CreatedAt   int64       `json:"created_at"`
-	UpdatedAt   int64       `json:"updated_at"`
+	CreatedAt int64   `json:"created_at"`
+	UpdatedAt int64   `json:"updated_at"`
 }
 
 type SitePastEventRequest struct {

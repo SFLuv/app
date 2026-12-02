@@ -346,7 +346,8 @@ func (a *AppDB) CountOutstandingNotifications(ctx context.Context, userId string
 		LEFT JOIN internal_notifications n ON n.id = un.internal_notification_id
 		WHERE un.user_id = $1
 		AND (
-			(un.internal_notification_id IS NULL AND un.seen_at IS NULL)
+			(un.internal_notification_id IS NULL AND un.task_key IS NULL AND un.seen_at IS NULL)
+			OR (un.task_key IS NOT NULL AND un.task_resolved_at IS NULL)
 			OR (un.internal_notification_id IS NOT NULL AND n.resolved_at IS NULL)
 		);
 	`, userId).Scan(&n); err != nil {
@@ -402,7 +403,9 @@ func (a *AppDB) GetNotificationFeed(
 		LEFT JOIN internal_notifications n ON n.id = un.internal_notification_id
 		WHERE un.user_id = $1
 		AND (
-			(un.internal_notification_id IS NULL AND un.seen_at IS NULL)
+			(un.internal_notification_id IS NULL AND un.task_key IS NULL AND un.seen_at IS NULL)
+			-- A to-do stays until it is done, however many times it is seen.
+			OR (un.task_key IS NOT NULL AND un.task_resolved_at IS NULL)
 			OR (un.internal_notification_id IS NOT NULL AND n.resolved_at IS NULL)
 		)
 		-- COALESCE rather than NULLS LAST: an ordinary notification has no
@@ -435,7 +438,8 @@ func (a *AppDB) GetNotificationFeed(
 	where := `
 		un.user_id = $1
 		AND (
-			(un.internal_notification_id IS NULL AND un.seen_at IS NOT NULL)
+			(un.internal_notification_id IS NULL AND un.task_key IS NULL AND un.seen_at IS NOT NULL)
+			OR (un.task_key IS NOT NULL AND un.task_resolved_at IS NOT NULL)
 			OR (un.internal_notification_id IS NOT NULL AND n.resolved_at IS NOT NULL)
 		)`
 	args := []any{userId}
@@ -741,4 +745,91 @@ func (a *AppDB) LiveInternalAlertId(ctx context.Context, organizationId int64, a
 		return 0, nil
 	}
 	return id, err
+}
+
+// ── To-dos ───────────────────────────────────────────────────────────────────
+
+// RecordUserTask writes a to-do notification: one that stays in the bell until
+// ResolveUserTask is called for its key, however often it is seen. A live
+// to-do with the same key is updated in place and created is false, so
+// nothing new should be announced.
+func (a *AppDB) RecordUserTask(
+	ctx context.Context, userId string, taskKey string, kind string, title string, body string, data map[string]string,
+) (id int64, created bool, err error) {
+	encoded, err := json.Marshal(normalizePayload(data))
+	if err != nil {
+		return 0, false, fmt.Errorf("error encoding notification data: %w", err)
+	}
+	// A live to-do with this key keeps its place but takes the new wording,
+	// since what is owed can change (another waiver added, one signed).
+	// xmax = 0 only on a fresh insert, which is what says "announce this".
+	err = a.db.QueryRow(ctx, `
+		INSERT INTO user_notifications (user_id, kind, title, body, data, task_key)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+		ON CONFLICT (user_id, task_key) WHERE task_key IS NOT NULL AND task_resolved_at IS NULL
+		DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body
+		RETURNING id, (xmax = 0);
+	`, userId, kind, title, body, string(encoded), taskKey).Scan(&id, &created)
+	if err != nil {
+		return 0, false, fmt.Errorf("error recording a to-do for %s: %w", userId, err)
+	}
+	return id, created, nil
+}
+
+// ResolveUserTask moves a user's live to-do with this key into history.
+func (a *AppDB) ResolveUserTask(ctx context.Context, userId string, taskKey string) (bool, error) {
+	tag, err := a.db.Exec(ctx, `
+		UPDATE user_notifications
+		SET task_resolved_at = NOW(), seen_at = COALESCE(seen_at, NOW())
+		WHERE user_id = $1 AND task_key = $2 AND task_resolved_at IS NULL;
+	`, userId, taskKey)
+	if err != nil {
+		return false, fmt.Errorf("error resolving a to-do for %s: %w", userId, err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// GetLiveTaskKeysWithPrefix returns the distinct suffixes of live to-do keys
+// that start with prefix (for event waivers, the event ids).
+func (a *AppDB) GetLiveTaskKeysWithPrefix(ctx context.Context, prefix string) ([]string, error) {
+	rows, err := a.db.Query(ctx, `
+		SELECT DISTINCT SUBSTRING(task_key FROM $2::int)
+		FROM user_notifications
+		WHERE task_key LIKE $1 AND task_resolved_at IS NULL;
+	`, prefix+"%", len(prefix)+1)
+	if err != nil {
+		return nil, fmt.Errorf("error loading live to-dos: %w", err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		out = append(out, key)
+	}
+	return out, rows.Err()
+}
+
+// GetUserLiveTaskKeysWithPrefix is GetLiveTaskKeysWithPrefix for one user.
+func (a *AppDB) GetUserLiveTaskKeysWithPrefix(ctx context.Context, userId string, prefix string) ([]string, error) {
+	rows, err := a.db.Query(ctx, `
+		SELECT DISTINCT SUBSTRING(task_key FROM $3::int)
+		FROM user_notifications
+		WHERE user_id = $1 AND task_key LIKE $2 AND task_resolved_at IS NULL;
+	`, userId, prefix+"%", len(prefix)+1)
+	if err != nil {
+		return nil, fmt.Errorf("error loading live to-dos for %s: %w", userId, err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		out = append(out, key)
+	}
+	return out, rows.Err()
 }
