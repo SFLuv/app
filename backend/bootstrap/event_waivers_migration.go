@@ -61,6 +61,16 @@ func migrateEventWaivers(ctx context.Context, pools *MigrationPools) error {
 		-- earlier version has to sign again before their next event signup.
 		ALTER TABLE site_form_versions
 			ADD COLUMN IF NOT EXISTS requires_resign BOOLEAN NOT NULL DEFAULT FALSE;
+
+		-- A to-do in the notification bell: it stays there, seen or not, until
+		-- the thing it asks for is done (here, signing an event's waivers). One
+		-- live to-do per user and key, so repeated reminders don't pile up.
+		ALTER TABLE user_notifications
+			ADD COLUMN IF NOT EXISTS task_key TEXT,
+			ADD COLUMN IF NOT EXISTS task_resolved_at TIMESTAMPTZ;
+		CREATE UNIQUE INDEX IF NOT EXISTS user_notifications_live_task_idx
+			ON user_notifications(user_id, task_key)
+			WHERE task_key IS NOT NULL AND task_resolved_at IS NULL;
 	`); err != nil {
 		return fmt.Errorf("error adding signature matching columns: %w", err)
 	}

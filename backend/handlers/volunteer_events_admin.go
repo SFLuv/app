@@ -616,6 +616,7 @@ func (a *AppService) AdminCancelVolunteerEvent(w http.ResponseWriter, r *http.Re
 		go a.sendVolunteerEventCancellationEmails(row.Title, row.StartAt, emails)
 	}
 
+	a.syncWaiverTasksInBackground(eventId)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -746,6 +747,9 @@ func (a *AppService) GenerateRecurringVolunteerEvents(ctx context.Context) {
 	if a.bot == nil || a.bot.db == nil {
 		return
 	}
+
+	// Waiver to-dos for events that have since ended or been cancelled.
+	a.resolveFinishedEventWaiverTasks(ctx)
 
 	elapsed, err := a.bot.db.GetElapsedRecurringEventsNeedingSuccessor(ctx, 50)
 	if err != nil {

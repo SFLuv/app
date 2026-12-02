@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/SFLuv/app/backend/db"
+	"github.com/SFLuv/app/backend/realtime"
 	"github.com/SFLuv/app/backend/structs"
 	"github.com/SFLuv/app/backend/utils"
 	"github.com/jackc/pgx/v5"
@@ -555,6 +556,7 @@ func (a *AppService) PostSignupWaivers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	go a.sendSignedWaiversEmail(signup.Email, signup.FirstName, row.Title, row.StartAt, signed, false)
+	a.syncUserWaiverTasksInBackground(signup.UserId, row.Id)
 	writeSiteJSON(w, http.StatusCreated, map[string]any{"signed": len(signed)})
 }
 
@@ -675,6 +677,8 @@ func (a *AppService) AdminRemindVolunteerWaivers(w http.ResponseWriter, r *http.
 	if userDid := utils.GetDid(r); userDid != nil {
 		_ = a.bot.db.RecordEventBlast(r.Context(), eventId, *userDid, "Waiver reminder", "Reminder to sign the event's waivers", 0, emailed)
 	}
+	// App users also get (or keep) the to-do in their notification bell.
+	a.syncWaiverTasksInBackground(eventId)
 	writeSiteJSON(w, http.StatusOK, map[string]int{"emailed": emailed, "failed": failed})
 }
 
@@ -767,7 +771,12 @@ func (a *AppService) applyEventWaivers(ctx context.Context, eventId string, ids 
 	if len(eventIds) == 0 {
 		eventIds = []string{eventId}
 	}
-	return a.bot.db.SetEventWaivers(ctx, eventIds, ids)
+	if err := a.bot.db.SetEventWaivers(ctx, eventIds, ids); err != nil {
+		return err
+	}
+	// People already signed up now owe (or no longer owe) waivers: their bell.
+	a.syncWaiverTasksInBackground(eventIds...)
+	return nil
 }
 
 // currentEventWaiverIds is what an event has attached now, open or not.
@@ -777,4 +786,244 @@ func (a *AppService) currentEventWaiverIds(ctx context.Context, eventId string) 
 		return nil
 	}
 	return ids[eventId]
+}
+
+// ── The bell: a to-do until the waivers are signed ───────────────────────────
+
+const eventWaiverTaskPrefix = "event_waivers:"
+
+func eventWaiverTaskKey(eventId string) string { return eventWaiverTaskPrefix + eventId }
+
+// syncEventWaiverTasks brings every signed-in volunteer's bell in line with an
+// event's waivers: a to-do for anyone signed up who still owes one, gone for
+// anyone who doesn't (signed, waiver closed or removed, event over or
+// cancelled). Safe to call any number of times; a live to-do is never
+// duplicated or re-announced.
+func (a *AppService) syncEventWaiverTasks(ctx context.Context, eventId string) {
+	if a.bot == nil || a.bot.db == nil {
+		return
+	}
+	row, err := a.bot.db.GetVolunteerEventForManagement(ctx, eventId)
+	if err != nil {
+		a.logger.Logf("waiver to-dos: error loading event %s: %s", eventId, err)
+		return
+	}
+	over := row.CancelledAt != nil || (row.Expiration != 0 && row.Expiration < time.Now().Unix())
+	required, err := a.bot.eventWaiversFor(ctx, row)
+	if err != nil {
+		a.logger.Logf("waiver to-dos: error loading waivers for %s: %s", eventId, err)
+		return
+	}
+	roster, signed, err := a.bot.rosterFor(ctx, eventId, required)
+	if err != nil {
+		a.logger.Logf("waiver to-dos: error loading roster for %s: %s", eventId, err)
+		return
+	}
+
+	key := eventWaiverTaskKey(eventId)
+	for _, su := range roster {
+		if su.UserId == nil {
+			continue
+		}
+		owed := signupOutstanding(required, signed[su.Id])
+		if over || len(owed) == 0 {
+			a.resolveWaiverTask(ctx, *su.UserId, eventId)
+			continue
+		}
+
+		titles := make([]string, 0, len(owed))
+		for _, wv := range owed {
+			titles = append(titles, wv.Title)
+		}
+		title := "Sign the waiver for " + row.Title
+		if len(owed) > 1 {
+			title = "Sign the waivers for " + row.Title
+		}
+		body := fmt.Sprintf("You're signed up for %s, which now asks volunteers to sign: %s. Tap to sign.",
+			row.Title, strings.Join(titles, ", "))
+		data := map[string]string{"type": "volunteer_event_waivers", "event_id": eventId}
+
+		id, created, err := a.db.RecordUserTask(ctx, *su.UserId, key, "volunteer_event_waivers", title, body, data)
+		if err != nil {
+			a.logger.Logf("waiver to-dos: %s", err)
+			continue
+		}
+		if !created {
+			continue
+		}
+		announced := map[string]string{"notification_id": fmt.Sprint(id)}
+		for k, v := range data {
+			announced[k] = v
+		}
+		a.AnnounceNotification([]string{*su.UserId}, title, body, announced)
+		a.PushToUser(ctx, *su.UserId, title, body, announced)
+	}
+}
+
+// resolveWaiverTask clears a user's to-do for an event and, if there was one,
+// tells their open app (which refreshes its bell) and corrects the icon badge.
+func (a *AppService) resolveWaiverTask(ctx context.Context, userId string, eventId string) {
+	resolved, err := a.db.ResolveUserTask(ctx, userId, eventWaiverTaskKey(eventId))
+	if err != nil {
+		a.logger.Logf("waiver to-dos: %s", err)
+		return
+	}
+	if !resolved {
+		return
+	}
+	if a.realtime != nil {
+		a.realtime.Publish([]string{userId}, realtime.Event{
+			Kind: realtime.EventNotificationResolved,
+			Data: map[string]any{"task_key": eventWaiverTaskKey(eventId)},
+		})
+	}
+	a.syncBadgeDismissing(userId, map[string]string{})
+}
+
+// syncWaiverTasksInBackground runs the sync off the request, so an admin's
+// save or a volunteer's signature never waits on it.
+func (a *AppService) syncWaiverTasksInBackground(eventIds ...string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		for _, id := range eventIds {
+			a.syncEventWaiverTasks(ctx, id)
+		}
+	}()
+}
+
+// syncUserWaiverTasksInBackground re-checks every event this person has a
+// waiver to-do for, plus extra event ids. A waiver signed for one event covers
+// it everywhere, so one signature can clear to-dos for several events.
+func (a *AppService) syncUserWaiverTasksInBackground(userId *string, eventIds ...string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		ids := append([]string{}, eventIds...)
+		if userId != nil {
+			live, err := a.db.GetUserLiveTaskKeysWithPrefix(ctx, *userId, eventWaiverTaskPrefix)
+			if err != nil {
+				a.logger.Logf("waiver to-dos: %s", err)
+			}
+			ids = append(ids, live...)
+		}
+		seen := map[string]bool{}
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				a.syncEventWaiverTasks(ctx, id)
+			}
+		}
+	}()
+}
+
+// syncWaiverTasksForForm re-syncs every upcoming event that uses a form, after
+// the form was closed or given a version people must sign again.
+func (a *AppService) syncWaiverTasksForForm(formId string) {
+	if a.bot == nil || a.bot.db == nil {
+		return
+	}
+	events, err := a.bot.db.GetUpcomingEventsUsingForm(context.Background(), formId)
+	if err != nil {
+		a.logger.Logf("waiver to-dos: error loading events using form %s: %s", formId, err)
+		return
+	}
+	ids := make([]string, 0, len(events))
+	for _, e := range events {
+		ids = append(ids, e.Id)
+	}
+	a.syncWaiverTasksInBackground(ids...)
+}
+
+// resolveFinishedEventWaiverTasks clears to-dos for events that have ended,
+// so nobody is asked to sign for something that is over. Run periodically.
+func (a *AppService) resolveFinishedEventWaiverTasks(ctx context.Context) {
+	eventIds, err := a.db.GetLiveTaskKeysWithPrefix(ctx, eventWaiverTaskPrefix)
+	if err != nil {
+		a.logger.Logf("waiver to-dos: %s", err)
+		return
+	}
+	for _, id := range eventIds {
+		a.syncEventWaiverTasks(ctx, id)
+	}
+}
+
+// SignVolunteerEventWaivers lets someone already signed up (in the app) sign
+// waivers the event asks for since. Same checks as signing at signup.
+func (s *BotService) SignVolunteerEventWaivers(w http.ResponseWriter, r *http.Request) {
+	userDid := utils.GetDid(r)
+	if userDid == nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	eventId := strings.TrimSpace(r.PathValue("id"))
+	r.Body = http.MaxBytesReader(w, r.Body, maxSignupBodyBytes)
+	var req struct {
+		WaiverSignatures []structs.EventWaiverSignature `json:"waiver_signatures"`
+	}
+	if !decodeSiteBodyLimited(w, r, &req) {
+		return
+	}
+
+	row, err := s.db.GetPublicVolunteerEvent(r.Context(), eventId)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeSignupError(w, http.StatusNotFound, "not_found", "This event is no longer available.")
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	signups, err := s.db.GetViewerSignups(r.Context(), *userDid, []string{eventId})
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	signup, ok := signups[eventId]
+	if !ok {
+		writeSignupError(w, http.StatusConflict, "not_signed_up", "You're not signed up for this event.")
+		return
+	}
+
+	required, err := s.eventWaiversFor(r.Context(), row)
+	if err == nil {
+		required, err = s.outstandingFor(r.Context(), required, userDid)
+	}
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if len(required) == 0 {
+		if s.app != nil {
+			s.app.syncWaiverTasksInBackground(eventId)
+		}
+		writeSiteJSON(w, http.StatusOK, map[string]any{"signed": 0})
+		return
+	}
+
+	profile, err := s.appDb.GetUserById(r.Context(), *userDid)
+	if err != nil || profile == nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	email := ""
+	if profile.Email != nil {
+		email = strings.TrimSpace(*profile.Email)
+	}
+	who := signerIdentity{userId: userDid, email: email, ip: clientIPForRateLimit(r), ua: r.UserAgent()}
+	signed, problem := s.prepareWaiverSignatures(r.Context(), row, required, req.WaiverSignatures, who, false)
+	if problem != nil {
+		writeWaiverProblem(w, problem)
+		return
+	}
+	if err := s.storeWaiverSignatures(r.Context(), signup.SignupId, signed); err != nil {
+		fmt.Printf("error storing in-app waiver signatures for %s: %s\n", signup.SignupId, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if s.app != nil {
+		go s.app.sendSignedWaiversEmail(email, "", row.Title, row.StartAt, signed, false)
+		s.app.syncUserWaiverTasksInBackground(userDid, eventId)
+	}
+	writeSiteJSON(w, http.StatusCreated, map[string]any{"signed": len(signed)})
 }

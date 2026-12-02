@@ -346,6 +346,8 @@ func AddVolunteerEventRoutes(r *chi.Mux, s *handlers.BotService) {
 	r.Get("/volunteer-events/{id}", s.GetVolunteerEvent)
 	// The full text of the waivers an event requires, for the signup flow.
 	r.Get("/volunteer-events/{id}/waivers", s.GetVolunteerEventWaivers)
+	// Someone already signed up signing waivers the event asks for since.
+	r.Post("/volunteer-events/{id}/waivers/sign", withAuth(s.SignVolunteerEventWaivers))
 	r.Get("/organizers/{id}/logo", s.GetOrganizerLogo)
 
 	// One signup path for both clients: auth is optional. Authenticated callers

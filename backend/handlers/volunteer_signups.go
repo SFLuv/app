@@ -288,6 +288,11 @@ func (s *BotService) SignUpForVolunteerEvent(w http.ResponseWriter, r *http.Requ
 	// The spot is taken; now the signatures. If they cannot be stored the spot
 	// is given back, so nobody is signed up without the waivers they signed.
 	if len(signed) > 0 {
+		if s.app != nil && params.UserId != nil {
+			// What they just signed may also cover other events they're
+			// signed up for: clear those to-dos too.
+			defer s.app.syncUserWaiverTasksInBackground(params.UserId)
+		}
 		if err := s.storeWaiverSignatures(r.Context(), result.SignupId, signed); err != nil {
 			fmt.Printf("error storing waiver signatures for signup %s: %s\n", result.SignupId, err)
 			if delErr := s.db.DeleteVolunteerSignup(r.Context(), result.SignupId); delErr != nil {
@@ -405,6 +410,10 @@ func (s *BotService) CancelVolunteerEventSignup(w http.ResponseWriter, r *http.R
 	}
 
 	cancelled, err := s.db.CancelVolunteerSignup(r.Context(), eventId, *userDid)
+	if err == nil && s.app != nil {
+		// Not signed up any more, so nothing left to sign for it.
+		s.app.resolveWaiverTask(r.Context(), *userDid, eventId)
+	}
 	if err != nil {
 		fmt.Printf("error cancelling volunteer signup: %s\n", err)
 		w.WriteHeader(http.StatusInternalServerError)

@@ -791,6 +791,10 @@ func (a *AppService) PutAdminForm(w http.ResponseWriter, r *http.Request) {
 			note += ", marked as a material change: past signers sign again at their next event signup"
 		}
 		a.siteActivity(r, structs.SiteCapabilityForms, "edit", "form", id, note)
+		if req.RequiresResign {
+			// Past signers owe it again: tell those already signed up.
+			a.syncWaiverTasksForForm(id)
+		}
 	}
 	a.writeSiteFormDetail(w, r, id, http.StatusOK)
 }
@@ -818,6 +822,8 @@ func (a *AppService) PostAdminFormOpen(w http.ResponseWriter, r *http.Request) {
 		summary += " until " + time.Unix(*req.ClosesAt, 0).UTC().Format("2006-01-02 15:04 UTC")
 	}
 	a.siteActivity(r, structs.SiteCapabilityForms, "open", "form", id, summary)
+	// A reopened waiver is required again by the events it is attached to.
+	a.syncWaiverTasksForForm(id)
 	a.writeSiteFormDetail(w, r, id, http.StatusOK)
 }
 
@@ -865,6 +871,8 @@ func (a *AppService) PostAdminFormClose(w http.ResponseWriter, r *http.Request) 
 		summary += ")"
 	}
 	a.siteActivity(r, structs.SiteCapabilityForms, "close", "form", id, summary)
+	// Closed waivers aren't required any more: clear volunteers' to-dos.
+	a.syncWaiverTasksForForm(id)
 	a.writeSiteFormDetail(w, r, id, http.StatusOK)
 }
 
