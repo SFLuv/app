@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { AlertTriangle, ImageIcon, Loader2, Upload, X } from "lucide-react"
+import { AlertTriangle, ChevronDown, ImageIcon, Loader2, Search, Upload, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Label } from "@/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { useApp } from "@/context/AppProvider"
@@ -968,8 +969,10 @@ export function AddVolunteerEventModal({
 }
 
 /**
- * Picks the waivers a volunteer must sign to sign up. Only open waivers can be
- * attached: every event waiver is also readable on the public Forms page.
+ * Picks the waivers a volunteer must sign to sign up: the chosen ones as chips,
+ * and a searchable dropdown to add more, so it stays usable with many waivers.
+ * Only open waivers can be attached: every event waiver is also readable on
+ * the public Forms page.
  */
 function WaiverPicker({
   options,
@@ -982,6 +985,9 @@ function WaiverPicker({
   onChange: (ids: string[]) => void
   signupMode: "none" | "external" | "internal"
 }) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+
   if (signupMode !== "internal") {
     return selected.length > 0 ? (
       <p className="text-xs text-muted-foreground">
@@ -990,8 +996,15 @@ function WaiverPicker({
     ) : null
   }
 
-  const toggle = (id: string, checked: boolean) =>
-    onChange(checked ? [...selected.filter((x) => x !== id), id] : selected.filter((x) => x !== id))
+  const titleOf = (id: string) => options.find((option) => option.id === id)?.title ?? "Closed waiver"
+  const needle = query.trim().toLowerCase()
+  const matches = options.filter(
+    (option) => !selected.includes(option.id) && (needle === "" || option.title.toLowerCase().includes(needle)),
+  )
+  const add = (id: string) => {
+    onChange([...selected, id])
+    setQuery("")
+  }
 
   return (
     <div className="space-y-2">
@@ -1002,22 +1015,79 @@ function WaiverPicker({
           waivers that are open in Website → Forms &amp; waivers can be attached.
         </InfoTip>
       </Label>
+
+      {selected.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {selected.map((id) => (
+            <span
+              key={id}
+              className="inline-flex items-center gap-1 rounded-full border bg-muted px-3 py-1 text-sm"
+            >
+              {titleOf(id)}
+              <button
+                type="button"
+                className="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                aria-label={`Remove ${titleOf(id)}`}
+                onClick={() => onChange(selected.filter((x) => x !== id))}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
       {options.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           No open waivers yet. Create and open one in Website → Forms &amp; waivers first.
         </p>
       ) : (
-        <div className="space-y-2 rounded-md border p-3">
-          {options.map((option) => (
-            <label key={option.id} className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={selected.includes(option.id)}
-                onCheckedChange={(checked) => toggle(option.id, checked === true)}
+        <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery("") }}>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="outline" className="w-full justify-between font-normal">
+              <span className="text-muted-foreground">
+                {selected.length === 0 ? "Add a waiver…" : "Add another waiver…"}
+              </span>
+              <ChevronDown className="h-4 w-4 opacity-60" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-[--radix-popover-trigger-width] p-2" align="start">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    if (matches[0]) add(matches[0].id)
+                  }
+                }}
+                placeholder="Search waivers"
+                className="pl-8"
               />
-              {option.title}
-            </label>
-          ))}
-        </div>
+            </div>
+            <div className="mt-2 max-h-60 overflow-y-auto">
+              {matches.length === 0 ? (
+                <p className="px-2 py-3 text-sm text-muted-foreground">
+                  {needle ? "No open waiver matches that." : "Every open waiver is already attached."}
+                </p>
+              ) : (
+                matches.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className="block w-full rounded-md px-2 py-2 text-left text-sm hover:bg-muted"
+                    onClick={() => add(option.id)}
+                  >
+                    {option.title}
+                  </button>
+                ))
+              )}
+            </div>
+          </PopoverContent>
+        </Popover>
       )}
     </div>
   )
