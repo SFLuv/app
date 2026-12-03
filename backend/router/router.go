@@ -362,6 +362,12 @@ func AddVolunteerEventRoutes(r *chi.Mux, s *handlers.BotService) {
 	r.Post("/volunteer-events/{id}/signup", s.SignUpForVolunteerEvent)
 	r.Delete("/volunteer-events/{id}/signup", withAuth(s.CancelVolunteerEventSignup))
 	r.Get("/volunteer-events/mine", withAuth(s.GetMyVolunteerEvents))
+
+	// Event surveys: the third scan of an event's QR code. Signed in only, and
+	// matched to the person by their own wallets. See docs/features/event-surveys.md.
+	r.Get("/event-surveys/by-code/{code}", withAuth(s.GetEventSurveyByCode))
+	r.Get("/event-surveys/{event_id}", withAuth(s.GetEventSurvey))
+	r.Post("/event-surveys/{event_id}/responses", withAuth(s.SubmitEventSurvey))
 }
 
 // AddVolunteerListRoutes mounts the volunteer email list token flows and the
@@ -408,6 +414,13 @@ func AddBotRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppService) {
 	r.Delete("/events/{event}", withAdmin(s.DeleteEvent, a))
 	r.Get("/events", withAdmin(s.GetEvents, a))
 	r.Post("/redeem", s.Redeem)
+
+	// Event surveys, admin side: attach/replace/remove, and the responses.
+	r.Get("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminGetEventSurvey, a))
+	r.Put("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminSetEventSurvey, a))
+	r.Delete("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminDeleteEventSurvey, a))
+	r.Get("/admin/volunteer-events/{id}/survey/responses", withAdmin(s.AdminGetEventSurveyResponses, a))
+	r.Get("/admin/volunteer-events/{id}/survey/responses.csv", withAdmin(s.AdminDownloadEventSurveyResponses, a))
 	r.Post("/drain", withAdmin(s.Drain, a))
 	r.Get("/balance", withAdmin(s.RemainingBalance, a))
 	r.Get("/faucet/balance", withAdmin(s.FaucetBalance, a))
