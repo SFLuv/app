@@ -68,7 +68,7 @@ export function EventSurveyModal({ open, onOpenChange, eventsBase, surveysBase, 
         body: JSON.stringify({ survey_id: choice || null, apply_to_series: recurring && applyToSeries }),
       })
       if (!res.ok) {
-        const text = (await res.text()).trim()
+        const text = (await res.text()).trim().replace(/^needs_approval:\s*/, "")
         setError(text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "Couldn't save.")
         return
       }
