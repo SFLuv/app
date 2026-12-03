@@ -1,0 +1,68 @@
+// Event surveys: see backend/structs/event_survey.go and docs/features/event-surveys.md.
+
+export type SurveyQuestionKind = "rating" | "choice" | "text"
+
+export interface EventSurveyQuestion {
+  id: string
+  kind: SurveyQuestionKind
+  prompt: string
+  options?: string[]
+  required: boolean
+}
+
+export interface EventSurvey {
+  event_id: string
+  intro: string
+  questions: EventSurveyQuestion[]
+  bonus_sfluv: number
+  updated_by?: string
+  updated_at?: number
+}
+
+export type SurveyPayoutState = "none" | "pending" | "paid" | "escrowed" | "blocked" | "failed"
+
+export interface EventSurveyView {
+  event_id: string
+  event_title: string
+  start_at: number
+  intro: string
+  questions: EventSurveyQuestion[]
+  bonus_sfluv: number
+  closes_at: number
+  status: "open" | "answered" | "closed"
+  payout_state?: SurveyPayoutState
+}
+
+export interface EventSurveyAnswer {
+  question_id: string
+  rating?: number
+  choice?: string
+  text?: string
+}
+
+export interface EventSurveySubmitResponse {
+  payout_state: SurveyPayoutState
+  bonus_sfluv: number
+  tax_year?: number
+  message: string
+}
+
+export interface EventSurveyResponse {
+  id: number
+  event_id: string
+  user_id: string
+  name?: string
+  email?: string
+  address: string
+  questions: EventSurveyQuestion[]
+  answers: EventSurveyAnswer[]
+  bonus_sfluv: number
+  payout_state: SurveyPayoutState
+  submitted_at: number
+}
+
+// Whether a survey still has something for this person to do: answer it, or
+// claim a bonus that was refused or failed to send.
+export const surveyNeedsAction = (view: EventSurveyView): boolean =>
+  view.status === "open" ||
+  (view.status === "answered" && (view.payout_state === "blocked" || view.payout_state === "failed"))

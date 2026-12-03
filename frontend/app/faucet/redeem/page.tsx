@@ -10,6 +10,7 @@ import { normalizeRedeemCode } from "@/lib/redeem-link";
 import { SFLUV_GOOGLE_PLAY_URL, SFLUV_IOS_APP_STORE_URL } from "@/lib/app-download-links";
 import { useApp } from "@/context/AppProvider";
 import { GetUserResponse, WalletResponse } from "@/types/server";
+import { EventSurveyView, surveyNeedsAction } from "@/types/event-survey";
 
 const normalizeReturnTo = (rawValue: string | null): string | null => {
   if (!rawValue) return null
@@ -50,6 +51,8 @@ const Page = () => {
 
   const [error, setError] = useState<string | null>();
   const [success, setSuccess] = useState<boolean>(false);
+  // An open survey on this code's event, offered after a successful redeem.
+  const [surveyOffer, setSurveyOffer] = useState<EventSurveyView | null>(null);
   const [w9Email, setW9Email] = useState<string | null>(null);
   const [redeemAccount, setRedeemAccount] = useState<string | null>(null)
   const [continueWithWebWalletRequested, setContinueWithWebWalletRequested] = useState<boolean>(false)
@@ -88,7 +91,7 @@ const Page = () => {
     error !== stillConfirmingState &&
     error !== codeBeingRedeemedState
   )
-  const shouldAutoRedirect = success || isFinalErrorState
+  const shouldAutoRedirect = (success && !surveyOffer) || isFinalErrorState
   const markLoginRedirectPending = useCallback(() => {
     setLoginRedirectPending(true)
     if (typeof window === "undefined") return
@@ -108,6 +111,19 @@ const Page = () => {
     }
     setLoginRedirectPending(false)
   }, [])
+  // The third scan: someone who already redeemed for this event scans again
+  // and gets its survey. Signed in only; null when there is none for them.
+  const lookupSurvey = async (): Promise<EventSurveyView | null> => {
+    if (!authenticated || !code) return null
+    try {
+      const res = await authFetch(`/event-surveys/by-code/${encodeURIComponent(code)}`)
+      if (!res.ok) return null
+      return (await res.json()) as EventSurveyView
+    } catch {
+      return null
+    }
+  }
+
   const sendBotRequest = async (address: string, overrideReturnTo?: string) => {
     // let verified = verifyAccountOwnership()
     //implement real verification
@@ -160,6 +176,13 @@ const Page = () => {
 
       if (res.status != 200) {
         let text = await res.text()
+        if (text === "code redeemed" || text === "user redeemed") {
+          const survey = await lookupSurvey()
+          if (survey && surveyNeedsAction(survey)) {
+            router.replace(`/survey/${encodeURIComponent(survey.event_id)}`)
+            return
+          }
+        }
         switch (text) {
         case "code not started":
           setError("Code not active yet.")
@@ -187,6 +210,8 @@ const Page = () => {
         return
       }
 
+      const survey = await lookupSurvey()
+      if (survey && survey.status === "open") setSurveyOffer(survey)
       setSuccess(true)
     } catch {
       // Timed out or lost the connection. The request may have reached the
@@ -500,6 +525,28 @@ const Page = () => {
           <h2 className="text-3xl font-bold text-black dark:text-white">
             Code redeemed!
           </h2>
+          {surveyOffer && (
+            <div className="mx-auto mt-6 max-w-sm space-y-3">
+              <p className="text-sm text-muted-foreground">
+                {surveyOffer.bonus_sfluv > 0
+                  ? `Tell us how it went and get ${surveyOffer.bonus_sfluv} more SFLUV. It takes a minute.`
+                  : "Tell us how it went. It takes a minute."}
+              </p>
+              <Button
+                className="w-full"
+                onClick={() => router.replace(`/survey/${encodeURIComponent(surveyOffer.event_id)}`)}
+              >
+                Take the survey{surveyOffer.bonus_sfluv > 0 ? ` (+${surveyOffer.bonus_sfluv} SFLUV)` : ""}
+              </Button>
+              <Button
+                variant="ghost"
+                className="w-full"
+                onClick={() => router.replace(successRedirectTo || returnTo || "/wallets")}
+              >
+                Not now
+              </Button>
+            </div>
+          )}
         </div>
         : showAppDownloadPrompt ?
         <div className="mx-auto w-full max-w-md text-center">
