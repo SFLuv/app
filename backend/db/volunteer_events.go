@@ -1294,8 +1294,8 @@ func (s *BotDB) CreateRecurringSuccessor(ctx context.Context, previous *Voluntee
 
 	// And its survey, if it has one.
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO event_surveys (event_id, intro, questions, bonus_sfluv, updated_by)
-		SELECT $1, intro, questions, bonus_sfluv, updated_by FROM event_surveys WHERE event_id = $2
+		INSERT INTO event_surveys (event_id, survey_id, intro, questions, bonus_sfluv, updated_by)
+		SELECT $1, survey_id, intro, questions, bonus_sfluv, updated_by FROM event_surveys WHERE event_id = $2
 		ON CONFLICT (event_id) DO NOTHING;
 	`, id, previous.Id); err != nil {
 		return "", fmt.Errorf("error copying survey to recurring successor: %s", err)

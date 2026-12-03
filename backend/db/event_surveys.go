@@ -20,10 +20,20 @@ func (s *BotDB) GetEventSurvey(ctx context.Context, eventId string) (*structs.Ev
 	var survey structs.EventSurvey
 	var questions []byte
 	var updatedAt time.Time
+	// A library survey when linked (v1.1), else the v1 per-event copy.
 	err := s.db.QueryRow(ctx, `
-		SELECT event_id, intro, questions, bonus_sfluv, updated_by, updated_at
-		FROM event_surveys WHERE event_id = $1;
-	`, eventId).Scan(&survey.EventId, &survey.Intro, &questions, &survey.BonusSfluv, &survey.UpdatedBy, &updatedAt)
+		SELECT es.event_id,
+			COALESCE(sv.intro, es.intro),
+			COALESCE(sv.questions, es.questions),
+			COALESCE(sv.bonus_sfluv, es.bonus_sfluv),
+			es.updated_by,
+			COALESCE(sv.updated_at, es.updated_at),
+			COALESCE(es.survey_id, ''),
+			COALESCE(sv.title, '')
+		FROM event_surveys es
+		LEFT JOIN surveys sv ON sv.id = es.survey_id
+		WHERE es.event_id = $1;
+	`, eventId).Scan(&survey.EventId, &survey.Intro, &questions, &survey.BonusSfluv, &survey.UpdatedBy, &updatedAt, &survey.SurveyId, &survey.Title)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -206,8 +216,8 @@ func (s *BotDB) InsertEventSurveyResponse(ctx context.Context, r *structs.EventS
 		return nil, false, err
 	}
 	row, err := scanSurveyResponse(s.db.QueryRow(ctx, `
-		INSERT INTO event_survey_responses (event_id, user_id, address, questions, answers, bonus_sfluv, payout_state)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO event_survey_responses (event_id, user_id, address, questions, answers, bonus_sfluv, payout_state, survey_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT survey_id FROM event_surveys WHERE event_id = $1))
 		ON CONFLICT (event_id, user_id) DO NOTHING
 		RETURNING `+surveyResponseColumns+`;
 	`, r.EventId, r.UserId, r.Address, questions, answers, r.BonusSfluv, r.PayoutState))
