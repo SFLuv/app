@@ -17,7 +17,7 @@ import (
 
 const surveyColumns = `
 	s.id, s.organization_id, s.owner, s.title, s.intro, s.questions, s.bonus_sfluv,
-	s.archived_at IS NOT NULL, s.created_at, s.updated_at,
+	s.archived_at IS NOT NULL, s.pending_bonus_sfluv, s.created_at, s.updated_at,
 	(SELECT COUNT(*) FROM event_surveys es WHERE es.survey_id = s.id),
 	(SELECT COUNT(*) FROM event_survey_responses r WHERE r.survey_id = s.id)
 `
@@ -27,7 +27,7 @@ func scanSurvey(row pgx.Row) (*structs.Survey, error) {
 	var questions []byte
 	var created, updated time.Time
 	if err := row.Scan(&out.Id, &out.OrganizationId, &out.Owner, &out.Title, &out.Intro, &questions,
-		&out.BonusSfluv, &out.Archived, &created, &updated, &out.EventCount, &out.ResponseCount); err != nil {
+		&out.BonusSfluv, &out.Archived, &out.PendingBonusSfluv, &created, &updated, &out.EventCount, &out.ResponseCount); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(questions, &out.Questions); err != nil {
@@ -188,4 +188,71 @@ func (s *BotDB) GetEventOrganizationAndStatus(ctx context.Context, eventId strin
 		SELECT NULLIF(organization_id, 0), COALESCE(review_status, '') FROM events WHERE id = $1;
 	`, eventId).Scan(&orgId, &status)
 	return orgId, status, err
+}
+
+// EventSurveyBonus is the bonus per person on an event's survey, 0 when it
+// has none.
+func (s *BotDB) EventSurveyBonus(ctx context.Context, eventId string) (uint64, error) {
+	var bonus uint64
+	err := s.db.QueryRow(ctx, `
+		SELECT COALESCE(sv.bonus_sfluv, es.bonus_sfluv, 0)
+		FROM event_surveys es
+		LEFT JOIN surveys sv ON sv.id = es.survey_id
+		WHERE es.event_id = $1;
+	`, eventId).Scan(&bonus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return bonus, err
+}
+
+// SurveyOutstandingAffiliateCodes counts, across the approved affiliate events
+// a survey is on that have not ended, the people who could still claim its
+// bonus: codes minus bonuses already paid or held. A bonus raise needs that
+// many times the increase.
+func (s *BotDB) SurveyOutstandingAffiliateCodes(ctx context.Context, surveyId string) (int64, error) {
+	var n int64
+	err := s.db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(GREATEST(
+			(SELECT COUNT(*) FROM codes c WHERE c.event = e.id)
+			- (SELECT COUNT(*) FROM event_survey_responses r
+			   WHERE r.event_id = e.id AND r.payout_state IN ('paid', 'escrowed', 'unconfirmed', 'sending')),
+			0)), 0)
+		FROM event_surveys es
+		JOIN events e ON e.id = es.event_id
+		WHERE es.survey_id = $1
+			AND NULLIF(e.organization_id, 0) IS NOT NULL
+			AND e.review_status = 'approved'
+			AND e.cancelled_at IS NULL
+			AND (COALESCE(e.qr_expires_at, e.expiration, 0) = 0
+				OR COALESCE(e.qr_expires_at, e.expiration) > EXTRACT(EPOCH FROM NOW()));
+	`, surveyId).Scan(&n)
+	return n, err
+}
+
+func (s *BotDB) SetSurveyPendingBonus(ctx context.Context, id string, bonus *uint64, by string) error {
+	_, err := s.db.Exec(ctx, `
+		UPDATE surveys
+		SET pending_bonus_sfluv = $2,
+			pending_bonus_by = CASE WHEN $2::INTEGER IS NULL THEN NULL ELSE $3 END,
+			pending_bonus_at = CASE WHEN $2::INTEGER IS NULL THEN NULL ELSE NOW() END,
+			updated_at = NOW()
+		WHERE id = $1;
+	`, id, bonus, by)
+	return err
+}
+
+// ApproveSurveyPendingBonus makes the requested bonus the survey's bonus.
+func (s *BotDB) ApproveSurveyPendingBonus(ctx context.Context, id string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE surveys
+		SET bonus_sfluv = pending_bonus_sfluv,
+			pending_bonus_sfluv = NULL, pending_bonus_by = NULL, pending_bonus_at = NULL,
+			updated_at = NOW()
+		WHERE id = $1 AND pending_bonus_sfluv IS NOT NULL;
+	`, id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }

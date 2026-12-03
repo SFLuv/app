@@ -767,7 +767,7 @@ func (a *AppService) GenerateRecurringVolunteerEvents(ctx context.Context) {
 			continue
 		}
 
-		required := int64(row.Amount) * int64(row.MaxParticipants)
+		required := a.volunteerEventCost(ctx, row)
 		funded := a.volunteerFaucetCanCover(ctx, required)
 
 		successorId, err := a.bot.db.CreateRecurringSuccessor(ctx, row, startAt, endAt, funded)
@@ -802,7 +802,7 @@ func (a *AppService) retryUnfundedVolunteerEvents(ctx context.Context) {
 			return
 		}
 
-		required := int64(row.Amount) * int64(row.MaxParticipants)
+		required := a.volunteerEventCost(ctx, row)
 		if !a.volunteerFaucetCanCover(ctx, required) {
 			continue
 		}
@@ -877,8 +877,34 @@ func (a *AppService) applyVolunteerEventEdit(
 		return http.StatusInternalServerError, "could not load the event"
 	}
 
-	previousCost := int64(current.Amount) * int64(current.MaxParticipants)
-	newCost := int64(req.RewardAmountSfluv) * int64(req.MaxParticipants)
+	// A survey bonus on an affiliate's event is part of its cost (decided
+	// 2026-12-03); SFLuv's own events pay theirs from the faucet unreserved.
+	currentBonus, newBonus := uint64(0), uint64(0)
+	var survey *structs.Survey
+	if current.OrganizationId != nil {
+		currentBonus, _ = a.bot.db.EventSurveyBonus(ctx, eventId)
+		newBonus = currentBonus
+	}
+	if req.SurveyId != nil && strings.TrimSpace(*req.SurveyId) != "" {
+		survey, err = a.bot.db.GetSurvey(ctx, strings.TrimSpace(*req.SurveyId))
+		if err != nil {
+			return http.StatusInternalServerError, "could not load the survey"
+		}
+		if survey == nil || survey.Archived {
+			return http.StatusBadRequest, "the chosen survey is not available"
+		}
+		if survey.OrganizationId != nil && !sameOrg(survey.OrganizationId, current.OrganizationId) {
+			return http.StatusBadRequest, "the chosen survey belongs to another organization"
+		}
+		if current.OrganizationId != nil {
+			newBonus = survey.BonusSfluv
+		}
+	} else if req.SurveyId != nil {
+		newBonus = 0
+	}
+
+	previousCost := (int64(current.Amount) + int64(currentBonus)) * int64(current.MaxParticipants)
+	newCost := (int64(req.RewardAmountSfluv) + int64(newBonus)) * int64(req.MaxParticipants)
 	if delta := newCost - previousCost; delta > 0 && !a.volunteerFaucetCanCover(ctx, delta) {
 		return http.StatusBadRequest, fmt.Sprintf(
 			"not enough unallocated faucet balance: this edit needs %d more SFLUV", delta,
@@ -927,7 +953,35 @@ func (a *AppService) applyVolunteerEventEdit(
 		return http.StatusInternalServerError, "could not apply the edit"
 	}
 
+	if req.SurveyId != nil {
+		ids := []string{eventId}
+		if series, err := a.bot.db.SeriesEventIdsFrom(ctx, eventId); err == nil && len(series) > 0 {
+			ids = series
+		}
+		if survey != nil {
+			err = a.bot.db.AttachSurvey(ctx, ids, survey.Id, current.Owner)
+		} else {
+			err = a.bot.db.DeleteEventSurvey(ctx, ids)
+		}
+		if err != nil {
+			a.logger.Logf("error setting the survey on event %s: %s", eventId, err)
+			return http.StatusInternalServerError, "the event was saved but its survey could not be updated; try again"
+		}
+	}
+
 	return http.StatusOK, ""
+}
+
+// volunteerEventCost is what an event commits from the faucet: its reward per
+// participant, plus its survey bonus when an affiliate runs it.
+func (a *AppService) volunteerEventCost(ctx context.Context, row *db.VolunteerEventRow) int64 {
+	perPerson := int64(row.Amount)
+	if row.OrganizationId != nil && a.bot != nil {
+		if bonus, err := a.bot.db.EventSurveyBonus(ctx, row.Id); err == nil {
+			perPerson += int64(bonus)
+		}
+	}
+	return perPerson * int64(row.MaxParticipants)
 }
 
 // AdminUpdateVolunteerEvent applies an edit immediately — admins do not queue

@@ -490,6 +490,7 @@ func AddAdminRoutes(r *chi.Mux, s *handlers.AppService) {
 	r.Get("/admin/surveys/{id}", withAdmin(s.AdminGetSurvey, s))
 	r.Put("/admin/surveys/{id}", withAdmin(s.AdminUpdateSurvey, s))
 	r.Post("/admin/surveys/{id}/archive", withAdmin(s.AdminArchiveSurvey, s))
+	r.Post("/admin/surveys/{id}/bonus-review", withAdmin(s.AdminReviewSurveyBonus, s))
 	r.Get("/admin/surveys/{id}/responses", withAdmin(s.AdminSurveyResponses, s))
 	r.Get("/admin/surveys/{id}/responses.csv", withAdmin(s.AdminSurveyResponsesCSV, s))
 

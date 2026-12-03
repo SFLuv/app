@@ -33,6 +33,13 @@ func migrateSurveyLibrary(ctx context.Context, pools *MigrationPools) error {
 		);
 		CREATE INDEX IF NOT EXISTS surveys_organization_idx ON surveys(organization_id);
 
+		-- An affiliate raising the bonus on a survey that approved events use:
+		-- the new figure waits here until an admin approves it.
+		ALTER TABLE surveys
+			ADD COLUMN IF NOT EXISTS pending_bonus_sfluv INTEGER,
+			ADD COLUMN IF NOT EXISTS pending_bonus_by TEXT,
+			ADD COLUMN IF NOT EXISTS pending_bonus_at TIMESTAMPTZ;
+
 		ALTER TABLE event_surveys
 			ADD COLUMN IF NOT EXISTS survey_id TEXT REFERENCES surveys(id);
 		ALTER TABLE event_surveys ALTER COLUMN questions DROP NOT NULL;

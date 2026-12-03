@@ -1049,6 +1049,30 @@ func (s *BotDB) AllocatedBalance(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 
+	// Survey bonuses on affiliate events are reserved too, until they are paid
+	// or the survey closes with the event's codes (decided 2026-12-03). SFLuv's
+	// own events pay theirs from the faucet unreserved.
+	var surveyBonuses uint64
+	if err := s.db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(
+			COALESCE(sv.bonus_sfluv, es.bonus_sfluv, 0) * GREATEST(
+				(SELECT COUNT(*) FROM codes c WHERE c.event = e.id)
+				- (SELECT COUNT(*) FROM event_survey_responses r
+				   WHERE r.event_id = e.id AND r.payout_state IN ('paid', 'escrowed', 'unconfirmed', 'sending')),
+				0)
+		), 0)
+		FROM event_surveys es
+		JOIN events e ON e.id = es.event_id
+		LEFT JOIN surveys sv ON sv.id = es.survey_id
+		WHERE NULLIF(e.organization_id, 0) IS NOT NULL
+			AND e.review_status = 'approved'
+			AND e.cancelled_at IS NULL
+			AND e.expiration > EXTRACT(EPOCH FROM NOW());
+	`).Scan(&surveyBonuses); err != nil {
+		return 0, fmt.Errorf("error totalling reserved survey bonuses: %w", err)
+	}
+	allocated += surveyBonuses
+
 	// Unclaimed migration recovery balances are reserved against the faucet so
 	// workflow payouts cannot spend tokens earmarked for recovery claims.
 	recovery, err := s.recoveryAllocatedWholeUnits(ctx)

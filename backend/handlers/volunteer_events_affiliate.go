@@ -227,7 +227,7 @@ func (a *AppService) AdminApproveVolunteerEvent(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	required := int64(row.Amount) * int64(row.MaxParticipants)
+	required := a.volunteerEventCost(r.Context(), row)
 	funded := a.volunteerFaucetCanCover(r.Context(), required)
 	if !funded {
 		w.WriteHeader(http.StatusBadRequest)
