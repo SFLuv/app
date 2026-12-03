@@ -111,6 +111,8 @@ type Survey struct {
 	Questions        []*EventSurveyQuestion `json:"questions"`
 	BonusSfluv       uint64                 `json:"bonus_sfluv"`
 	Archived         bool                   `json:"archived"`
+	// A bonus raise an affiliate asked for, waiting on an admin.
+	PendingBonusSfluv *uint64 `json:"pending_bonus_sfluv,omitempty"`
 	CreatedAt        int64                  `json:"created_at"`
 	UpdatedAt        int64                  `json:"updated_at"`
 	EventCount       int                    `json:"event_count"`

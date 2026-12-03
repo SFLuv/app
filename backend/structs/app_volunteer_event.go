@@ -320,4 +320,10 @@ type VolunteerEventCreateRequest struct {
 	// current set alone; an empty list removes them all. Ignored on an
 	// affiliate's parked edit.
 	WaiverFormIds *[]string `json:"waiver_form_ids,omitempty"`
+
+	// SurveyId attaches a library survey (and to the rest of the series). Nil
+	// leaves it alone; "" removes it. Carried in the edit so that, on an
+	// affiliate's approved event, a survey that raises the cost waits in the
+	// edit-approval queue with everything else. See docs/features/event-surveys.md.
+	SurveyId *string `json:"survey_id,omitempty"`
 }

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -202,12 +203,29 @@ func (a *AppService) updateSurvey(w http.ResponseWriter, r *http.Request, admin 
 	if !ok {
 		return
 	}
-	// The bonus on a survey that affiliate events already use is part of what
-	// an admin approved. An affiliate can lower it, not raise it.
-	if !sc.admin && content.BonusSfluv > survey.BonusSfluv && survey.EventCount > 0 {
-		w.WriteHeader(http.StatusConflict)
-		w.Write([]byte("this survey is on approved events, so only an admin can raise its bonus"))
-		return
+	// Raising the bonus on a survey that approved affiliate events use raises
+	// what is committed from the faucet, so it waits for an admin (decided
+	// 2026-12-03). Everything else in the edit saves now; questions never need
+	// approval. Lowering the bonus, or setting it back, clears a pending raise.
+	bonusPending := false
+	if !sc.admin && content.BonusSfluv > survey.BonusSfluv {
+		outstanding, err := a.bot.db.SurveyOutstandingAffiliateCodes(r.Context(), survey.Id)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if outstanding > 0 {
+			requested := content.BonusSfluv
+			if err := a.bot.db.SetSurveyPendingBonus(r.Context(), survey.Id, &requested, sc.user); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			content.BonusSfluv = survey.BonusSfluv
+			bonusPending = true
+		}
+	}
+	if !bonusPending && survey.PendingBonusSfluv != nil {
+		_ = a.bot.db.SetSurveyPendingBonus(r.Context(), survey.Id, nil, sc.user)
 	}
 	survey.Title = req.Title
 	survey.Intro = content.Intro
@@ -219,7 +237,18 @@ func (a *AppService) updateSurvey(w http.ResponseWriter, r *http.Request, admin 
 		return
 	}
 	saved, _ := a.bot.db.GetSurvey(r.Context(), survey.Id)
-	writeJSON(w, http.StatusOK, map[string]any{"survey": saved})
+	out := map[string]any{"survey": saved}
+	if bonusPending {
+		out["notice"] = "Saved. The higher bonus is waiting for an SFLuv admin to approve it, because approved events already use this survey; until then the current bonus applies."
+		a.notify(r.Context(), Alert{
+			Topic: structs.NotificationTopicEventFunding,
+			Key:   "survey_bonus:" + survey.Id,
+			Kind:  structs.InternalKindNotice,
+			Title: "Survey bonus raise to approve: " + survey.Title,
+			Body:  "An affiliate asked to raise this survey's bonus. Approve or reject it under Events → Surveys.",
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // archiveSurvey hides a survey from the attach list. Events it is already on
@@ -352,15 +381,21 @@ func (a *AppService) attachEventSurvey(w http.ResponseWriter, r *http.Request, a
 		w.Write([]byte("this survey belongs to another organization"))
 		return
 	}
-	// A paid survey adds cost an admin has not approved. Until the funding
-	// rule is settled, an affiliate can attach one only before approval (the
-	// admin sees it when approving), or a survey with no bonus.
-	// TODO(event-surveys v1.1): reserve the bonus at approval; route
-	// post-approval attaches through the edit-approval queue.
-	if !sc.admin && survey.BonusSfluv > 0 && reviewStatus == structs.EventReviewApproved {
-		w.WriteHeader(http.StatusConflict)
-		w.Write([]byte("this event is already approved, so an admin needs to add a survey with a bonus"))
-		return
+	// On an affiliate's approved event, a survey that pays more per person
+	// than what it has now raises the committed cost, so it goes through the
+	// edit-approval queue (the event form carries it). The same or a lower
+	// bonus needs no approval. Before approval, the approval itself covers it.
+	if !sc.admin && reviewStatus == structs.EventReviewApproved {
+		currentBonus, err := a.bot.db.EventSurveyBonus(r.Context(), eventId)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if survey.BonusSfluv > currentBonus {
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte("needs_approval: this survey pays a bigger bonus than the event has now, so an SFLuv admin has to approve it. Open Edit event, choose the survey there, and submit the change for approval"))
+			return
+		}
 	}
 
 	if err := a.bot.db.AttachSurvey(r.Context(), ids, survey.Id, sc.user); err != nil {
@@ -464,4 +499,59 @@ func (a *AppService) AdminGetEventSurveyLink(w http.ResponseWriter, r *http.Requ
 }
 func (a *AppService) AffiliateGetEventSurveyLink(w http.ResponseWriter, r *http.Request) {
 	a.getEventSurveyLink(w, r, false)
+}
+
+// AdminReviewSurveyBonus approves or rejects an affiliate's bonus raise. An
+// approval needs the faucet to cover the increase for everyone who can still
+// claim it on the survey's approved events.
+func (a *AppService) AdminReviewSurveyBonus(w http.ResponseWriter, r *http.Request) {
+	sc, ok := a.surveyScopeFor(w, r, true)
+	if !ok {
+		return
+	}
+	survey, ok := a.loadScopedSurvey(w, r, sc)
+	if !ok {
+		return
+	}
+	if survey.PendingBonusSfluv == nil {
+		w.WriteHeader(http.StatusConflict)
+		w.Write([]byte("no bonus raise is waiting on this survey"))
+		return
+	}
+	var req struct {
+		Approve bool `json:"approve"`
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1024))
+	if err := json.Unmarshal(body, &req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if !req.Approve {
+		if err := a.bot.db.SetSurveyPendingBonus(r.Context(), survey.Id, nil, sc.user); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		a.resolveVolunteerEventAlert(r.Context(), "survey_bonus:"+survey.Id, "Bonus raise rejected")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	outstanding, err := a.bot.db.SurveyOutstandingAffiliateCodes(r.Context(), survey.Id)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if *survey.PendingBonusSfluv > survey.BonusSfluv {
+		delta := int64(*survey.PendingBonusSfluv-survey.BonusSfluv) * outstanding
+		if !a.volunteerFaucetCanCover(r.Context(), delta) {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(fmt.Sprintf("not enough unallocated faucet balance: this raise needs %d more SFLUV", delta)))
+			return
+		}
+	}
+	if _, err := a.bot.db.ApproveSurveyPendingBonus(r.Context(), survey.Id); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	a.resolveVolunteerEventAlert(r.Context(), "survey_bonus:"+survey.Id, "Bonus raise approved")
+	w.WriteHeader(http.StatusNoContent)
 }
