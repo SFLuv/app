@@ -410,7 +410,8 @@ func AddBotRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppService) {
 
 	// Event surveys, admin side: attach/replace/remove, and the responses.
 	r.Get("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminGetEventSurvey, a))
-	r.Put("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminSetEventSurvey, a))
+	// v1.1: an event links to a library survey ({survey_id, apply_to_series}).
+	r.Put("/admin/volunteer-events/{id}/survey", withAdmin(a.AdminAttachEventSurvey, a))
 	r.Delete("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminDeleteEventSurvey, a))
 	r.Get("/admin/volunteer-events/{id}/survey/responses", withAdmin(s.AdminGetEventSurveyResponses, a))
 	r.Get("/admin/volunteer-events/{id}/survey/responses.csv", withAdmin(s.AdminDownloadEventSurveyResponses, a))
@@ -483,6 +484,15 @@ func AddAdminRoutes(r *chi.Mux, s *handlers.AppService) {
 	r.Delete("/admin/volunteer-events/photos/{photo_id}", withAdmin(s.AdminDeleteVolunteerEventPhoto, s))
 
 	// Partner carousel shown on the public marketing site.
+	// The survey library: every organization's surveys, and SFLuv's own.
+	r.Get("/admin/surveys", withAdmin(s.AdminListSurveys, s))
+	r.Post("/admin/surveys", withAdmin(s.AdminCreateSurvey, s))
+	r.Get("/admin/surveys/{id}", withAdmin(s.AdminGetSurvey, s))
+	r.Put("/admin/surveys/{id}", withAdmin(s.AdminUpdateSurvey, s))
+	r.Post("/admin/surveys/{id}/archive", withAdmin(s.AdminArchiveSurvey, s))
+	r.Get("/admin/surveys/{id}/responses", withAdmin(s.AdminSurveyResponses, s))
+	r.Get("/admin/surveys/{id}/responses.csv", withAdmin(s.AdminSurveyResponsesCSV, s))
+
 	r.Get("/admin/partners", withAdmin(s.AdminGetPartners, s))
 	r.Post("/admin/partners", withAdmin(s.AdminCreatePartner, s))
 	r.Put("/admin/partners/order", withAdmin(s.AdminReorderPartners, s))
@@ -515,6 +525,16 @@ func AddAffiliateRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppServi
 	r.Post("/affiliates/volunteer-events/{id}/blast", withCapability(structs.CapAffiliateVolunteersMsg, a.AffiliateSendEventBlast, a))
 	r.Post("/affiliates/volunteer-events/{id}/blast/preview", withCapability(structs.CapAffiliateVolunteersMsg, a.PreviewEventBlast, a))
 	r.Post("/affiliates/volunteer-events/{id}/blast/images", withCapability(structs.CapAffiliateVolunteersMsg, a.UploadEventBlastImage, a))
+
+	// The survey library, scoped to the affiliate's organization.
+	r.Get("/affiliates/surveys", withCapability(structs.CapAffiliateEventsView, a.AffiliateListSurveys, a))
+	r.Post("/affiliates/surveys", withCapability(structs.CapAffiliateEventsManage, a.AffiliateCreateSurvey, a))
+	r.Get("/affiliates/surveys/{id}", withCapability(structs.CapAffiliateEventsView, a.AffiliateGetSurvey, a))
+	r.Put("/affiliates/surveys/{id}", withCapability(structs.CapAffiliateEventsManage, a.AffiliateUpdateSurvey, a))
+	r.Post("/affiliates/surveys/{id}/archive", withCapability(structs.CapAffiliateEventsManage, a.AffiliateArchiveSurvey, a))
+	r.Get("/affiliates/surveys/{id}/responses", withCapability(structs.CapAffiliateEventsView, a.AffiliateSurveyResponses, a))
+	r.Get("/affiliates/surveys/{id}/responses.csv", withCapability(structs.CapAffiliateEventsView, a.AffiliateSurveyResponsesCSV, a))
+	r.Put("/affiliates/volunteer-events/{id}/survey", withCapability(structs.CapAffiliateEventsManage, a.AffiliateAttachEventSurvey, a))
 
 	r.Get("/affiliates/{user_id}", withCapability(structs.CapAffiliateEventsView, a.GetAffiliate, a))
 }

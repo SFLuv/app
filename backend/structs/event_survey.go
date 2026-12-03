@@ -29,7 +29,10 @@ type EventSurveyQuestion struct {
 }
 
 type EventSurvey struct {
-	EventId    string                 `json:"event_id"`
+	EventId string `json:"event_id"`
+	// The library survey it comes from (v1.1); empty for a v1 per-event survey.
+	SurveyId   string                 `json:"survey_id,omitempty"`
+	Title      string                 `json:"title,omitempty"`
 	Intro      string                 `json:"intro"`
 	Questions  []*EventSurveyQuestion `json:"questions"`
 	BonusSfluv uint64                 `json:"bonus_sfluv"`
@@ -94,4 +97,45 @@ type EventSurveyResponse struct {
 	BonusSfluv  uint64                 `json:"bonus_sfluv"`
 	PayoutState string                 `json:"payout_state"`
 	SubmittedAt int64                  `json:"submitted_at"`
+}
+
+// Survey is a library survey (v1.1): its own record, attachable to many
+// events. OrganizationId nil means SFLuv's own.
+type Survey struct {
+	Id               string                 `json:"id"`
+	OrganizationId   *int64                 `json:"organization_id"`
+	OrganizationName string                 `json:"organization_name,omitempty"`
+	Owner            string                 `json:"owner,omitempty"`
+	Title            string                 `json:"title"`
+	Intro            string                 `json:"intro"`
+	Questions        []*EventSurveyQuestion `json:"questions"`
+	BonusSfluv       uint64                 `json:"bonus_sfluv"`
+	Archived         bool                   `json:"archived"`
+	CreatedAt        int64                  `json:"created_at"`
+	UpdatedAt        int64                  `json:"updated_at"`
+	EventCount       int                    `json:"event_count"`
+	ResponseCount    int                    `json:"response_count"`
+}
+
+type SurveyRequest struct {
+	Title      string                 `json:"title"`
+	Intro      string                 `json:"intro"`
+	Questions  []*EventSurveyQuestion `json:"questions"`
+	BonusSfluv uint64                 `json:"bonus_sfluv"`
+	// Admin only: which organization the survey belongs to. Nil = SFLuv.
+	OrganizationId *int64 `json:"organization_id,omitempty"`
+}
+
+// SurveyEventUse is an event a survey is attached to.
+type SurveyEventUse struct {
+	EventId       string `json:"event_id"`
+	Title         string `json:"title"`
+	StartAt       int64  `json:"start_at"`
+	ResponseCount int    `json:"response_count"`
+}
+
+// AttachSurveyRequest attaches a library survey to an event (nil detaches).
+type AttachSurveyRequest struct {
+	SurveyId      *string `json:"survey_id"`
+	ApplyToSeries bool    `json:"apply_to_series"`
 }

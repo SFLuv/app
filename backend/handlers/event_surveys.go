@@ -529,61 +529,6 @@ func (s *BotService) AdminGetEventSurvey(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// AdminSetEventSurvey attaches or replaces an event's survey, and by default
-// every later occurrence of its series.
-func (s *BotService) AdminSetEventSurvey(w http.ResponseWriter, r *http.Request) {
-	userDid := utils.GetDid(r)
-	if userDid == nil {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
-	eventId := strings.TrimSpace(r.PathValue("id"))
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxSurveyRequestBytes))
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	var req structs.EventSurveyRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("could not read the survey"))
-		return
-	}
-	target, err := s.db.GetEventSurveyTarget(r.Context(), eventId)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	if !target.IsVolunteer {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("surveys can only go on volunteer events"))
-		return
-	}
-	survey, msg := validateSurveyRequest(&req)
-	if msg != "" {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(msg))
-		return
-	}
-	ids := []string{eventId}
-	if req.ApplyToSeries {
-		if series, err := s.db.SeriesEventIdsFrom(r.Context(), eventId); err == nil && len(series) > 0 {
-			ids = series
-		}
-	}
-	if err := s.db.SetEventSurvey(r.Context(), ids, survey, *userDid); err != nil {
-		fmt.Printf("error saving survey for event %s: %s\n", eventId, err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	saved, _ := s.db.GetEventSurvey(r.Context(), eventId)
-	writeJSON(w, http.StatusOK, map[string]any{"survey": saved, "event_ids": ids})
-}
-
 // AdminDeleteEventSurvey removes the survey (from later occurrences too when
 // ?series=true). Responses already given are kept.
 func (s *BotService) AdminDeleteEventSurvey(w http.ResponseWriter, r *http.Request) {
@@ -601,13 +546,9 @@ func (s *BotService) AdminDeleteEventSurvey(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// adminSurveyResponses loads an event's responses with each person's name and
-// email from the app database.
-func (s *BotService) adminSurveyResponses(ctx context.Context, eventId string) ([]*structs.EventSurveyResponse, error) {
-	rows, err := s.db.GetEventSurveyResponses(ctx, eventId)
-	if err != nil {
-		return nil, err
-	}
+// decorateSurveyResponses adds each person's name and email from the app
+// database.
+func (s *BotService) decorateSurveyResponses(ctx context.Context, rows []*db.EventSurveyResponseRow) []*structs.EventSurveyResponse {
 	out := make([]*structs.EventSurveyResponse, 0, len(rows))
 	users := map[string]*structs.User{}
 	for _, row := range rows {
@@ -628,33 +569,38 @@ func (s *BotService) adminSurveyResponses(ctx context.Context, eventId string) (
 		}
 		out = append(out, &resp)
 	}
-	return out, nil
+	return out
 }
 
-// AdminGetEventSurveyResponses lists an event's survey responses.
+// AdminGetEventSurveyResponses lists one event's survey responses.
 func (s *BotService) AdminGetEventSurveyResponses(w http.ResponseWriter, r *http.Request) {
 	eventId := strings.TrimSpace(r.PathValue("id"))
-	responses, err := s.adminSurveyResponses(r.Context(), eventId)
+	rows, err := s.db.GetEventSurveyResponses(r.Context(), eventId)
 	if err != nil {
 		fmt.Printf("error loading survey responses for event %s: %s\n", eventId, err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	survey, _ := s.db.GetEventSurvey(r.Context(), eventId)
-	writeJSON(w, http.StatusOK, map[string]any{"survey": survey, "responses": responses})
+	writeJSON(w, http.StatusOK, map[string]any{"survey": survey, "responses": s.decorateSurveyResponses(r.Context(), rows)})
 }
 
-// AdminDownloadEventSurveyResponses is the same as a CSV, one column per
-// question. Questions are taken from the responses themselves, so a survey
-// edited part way through still lines every answer up with what was asked.
+// AdminDownloadEventSurveyResponses is the same as a CSV.
 func (s *BotService) AdminDownloadEventSurveyResponses(w http.ResponseWriter, r *http.Request) {
 	eventId := strings.TrimSpace(r.PathValue("id"))
-	responses, err := s.adminSurveyResponses(r.Context(), eventId)
+	rows, err := s.db.GetEventSurveyResponses(r.Context(), eventId)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	writeSurveyResponsesCSV(w, "survey-"+eventId, s.decorateSurveyResponses(r.Context(), rows))
+}
 
+// writeSurveyResponsesCSV writes responses one per row, one column per
+// question. Questions come from the responses themselves (each keeps the
+// questions it answered), so a survey edited part way through still lines
+// every answer up with what was asked.
+func writeSurveyResponsesCSV(w http.ResponseWriter, name string, responses []*structs.EventSurveyResponse) {
 	type column struct{ id, prompt string }
 	columns := []column{}
 	seen := map[string]bool{}
@@ -666,11 +612,16 @@ func (s *BotService) AdminDownloadEventSurveyResponses(w http.ResponseWriter, r 
 			}
 		}
 	}
-
+	safe := strings.Map(func(r rune) rune {
+		if r == '"' || r == '\\' || r < 32 {
+			return '-'
+		}
+		return r
+	}, name)
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"survey-%s.csv\"", eventId))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.csv\"", safe))
 	cw := csv.NewWriter(w)
-	header := []string{"submitted_at", "name", "email", "wallet", "bonus_sfluv", "bonus_status"}
+	header := []string{"submitted_at", "event_id", "name", "email", "wallet", "bonus_sfluv", "bonus_status"}
 	for _, c := range columns {
 		header = append(header, c.prompt)
 	}
@@ -689,7 +640,7 @@ func (s *BotService) AdminDownloadEventSurveyResponses(w http.ResponseWriter, r 
 		}
 		line := []string{
 			time.Unix(resp.SubmittedAt, 0).UTC().Format(time.RFC3339),
-			resp.Name, resp.Email, resp.Address,
+			resp.EventId, resp.Name, resp.Email, resp.Address,
 			strconv.FormatUint(resp.BonusSfluv, 10), resp.PayoutState,
 		}
 		for _, c := range columns {
