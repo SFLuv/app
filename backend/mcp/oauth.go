@@ -376,9 +376,7 @@ func (o *oauthServer) requireBearer(next http.Handler) http.Handler {
 			o.unauthorized(w)
 			return
 		}
-		// Tools that are scoped to the caller (group_chat_messages) read this.
-		// mcp-go derives each tool call's context from r.Context().
-		next.ServeHTTP(w, r.WithContext(withCallerDID(r.Context(), userDID)))
+		next.ServeHTTP(w, r)
 	})
 }
 
