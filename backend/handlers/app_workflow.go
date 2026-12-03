@@ -701,9 +701,14 @@ func (a *AppService) RequestImproverStatus(w http.ResponseWriter, r *http.Reques
 }
 
 func (a *AppService) GetImprovers(w http.ResponseWriter, r *http.Request) {
-	search := r.URL.Query().Get("search")
-	page, count := parsePageAndCount(r.URL.Query(), 20, 100)
-	improvers, err := a.db.GetImprovers(r.Context(), search, page, count)
+	query := r.URL.Query()
+	search := query.Get("search")
+	status := strings.TrimSpace(query.Get("status"))
+	if status == "all" {
+		status = ""
+	}
+	page, count := parsePageAndCount(query, 20, 100)
+	improvers, err := a.db.GetImprovers(r.Context(), search, status, strings.TrimSpace(query.Get("user_id")), page, count)
 	if err != nil {
 		a.logger.Logf("error getting improvers: %s", err.Error())
 		w.WriteHeader(http.StatusInternalServerError)

@@ -69,6 +69,7 @@ import {
   BarChart3,
   FlaskConical,
   ShieldCheck,
+  Server,
 } from "lucide-react"
 import { useLocation } from "@/context/LocationProvider"
 import { AuthedLocation, UpdateLocationApprovalRequest } from "@/types/location"
@@ -96,12 +97,13 @@ import { DrainFaucetModal } from "@/components/events/drain-faucet-modal"
 import { OrganizationManagement } from "@/components/admin/organization-management"
 import { WorkflowDetailsModal } from "@/components/workflows/workflow-details-modal"
 import { AdminAnalyticsPanel } from "@/components/admin/admin-analytics-panel"
-import { PartnersPanel } from "@/components/admin/partners-panel"
 import { MerchantPayoutsPanel } from "@/components/admin/merchant-payouts-panel"
 import { BetaFeaturesPanel } from "@/components/admin/beta-features-panel"
 import { ProtocolPanel } from "@/components/admin/protocol-panel"
 import type { W9AdminOverview } from "@/types/w9"
-import { W9RequestPanel } from "@/components/admin/w9-request-panel"
+import { UserW9Section } from "@/components/admin/user-w9-section"
+import { EscrowBreakdown } from "@/components/admin/escrow-breakdown"
+import { AdminSectionTabs } from "@/components/admin/admin-section-tabs"
 import { MerchantPinReset } from "@/components/admin/merchant-pin-reset"
 import type { ClientVersionUserCountResponse, UserResponse } from "@/types/server"
 
@@ -142,6 +144,38 @@ const statusToApproval = (status: ApprovalStatus): boolean | null => {
 type AdminWorkflowSeriesGroup = {
   seriesId: string
   workflows: AdminWorkflowListItem[]
+}
+
+/** The Admin Panel's tabs. */
+const ADMIN_TABS = ["events", "users", "analytics", "merchants", "organizations", "workflows", "infrastructure"]
+
+/** The sections (sub-tabs) inside a tab; the first is where the tab opens. */
+const ADMIN_SECTIONS: Record<string, string[]> = {
+  users: ["all", "improvers"],
+  merchants: ["locations", "payouts"],
+  workflows: ["workflows", "credential-types"],
+  infrastructure: ["balances", "protocol", "beta"],
+}
+
+/**
+ * Tabs that were folded into others, so old links and bookmarks still land in
+ * the right place. (Partners moved out to the Website page.)
+ */
+const FOLDED_ADMIN_TABS: Record<string, { tab: string; section?: string }> = {
+  improvers: { tab: "users", section: "improvers" },
+  w9: { tab: "analytics" },
+  payouts: { tab: "merchants", section: "payouts" },
+  "credential-types": { tab: "workflows", section: "credential-types" },
+  balances: { tab: "infrastructure", section: "balances" },
+  protocol: { tab: "infrastructure", section: "protocol" },
+  beta: { tab: "infrastructure", section: "beta" },
+}
+
+const resolveAdminTab = (tab: string | null, section?: string | null): { tab: string; section?: string } | null => {
+  if (!tab) return null
+  if (FOLDED_ADMIN_TABS[tab]) return FOLDED_ADMIN_TABS[tab]
+  if (!ADMIN_TABS.includes(tab)) return null
+  return { tab, section: section && ADMIN_SECTIONS[tab]?.includes(section) ? section : undefined }
 }
 
 type AdminUsersResponse = {
@@ -286,26 +320,7 @@ export default function AdminPage() {
     return raw === null ? fallback : raw
   }
 
-  const tabFromQuery = searchParams.get("tab")
-  const isValidAdminTab = (value: string | null): value is string => {
-    if (!value) return false
-    return [
-      "events",
-      "users",
-      "analytics",
-      "balances",
-      "w9",
-      "merchants",
-      "organizations",
-      "improvers",
-      "workflows",
-      "credential-types",
-      "partners",
-      "payouts",
-      "protocol",
-      "beta",
-    ].includes(value)
-  }
+  const tabFromQuery = resolveAdminTab(searchParams.get("tab"), searchParams.get("section"))
 
   // Global wallet selection
   const [selectedWallet, setSelectedWallet] = useState<AppWallet | null>(null)
@@ -362,7 +377,12 @@ export default function AdminPage() {
   const [pendingLocations, setPendingLocations] = useState<AuthedLocation[]>([])
   const [faucetBalance, setFaucetBalance] = useState<string | bigint>("-")
   const [unallocatedBalance, setUnallocatedBalance] = useState<number | undefined>(undefined)
-  const [activeTab, setActiveTab] = useState<string>(isValidAdminTab(tabFromQuery) ? (tabFromQuery as string) : "merchants")
+  const [activeTab, setActiveTab] = useState<string>(tabFromQuery?.tab ?? "merchants")
+  const [adminSections, setAdminSections] = useState<Record<string, string>>(() =>
+    tabFromQuery?.section ? { [tabFromQuery.tab]: tabFromQuery.section } : {},
+  )
+  const sectionOf = (tab: string) => adminSections[tab] ?? ADMIN_SECTIONS[tab]?.[0] ?? ""
+  const setSectionOf = (tab: string, section: string) => setAdminSections((prev) => ({ ...prev, [tab]: section }))
 
   // Users
   const [adminUsers, setAdminUsers] = useState<UserResponse[]>([])
@@ -434,7 +454,10 @@ export default function AdminPage() {
   const [improvers, setImprovers] = useState<Improver[]>([])
   const [improversError, setImproversError] = useState<string>("")
   const [improverStatusFilter, setImproverStatusFilter] = useState<string>(readQueryText("improver_status", "all"))
-  const [improverModalOpen, setImproverModalOpen] = useState<boolean>(false)
+  const [improverLookupLoading, setImproverLookupLoading] = useState<boolean>(false)
+  const [pendingImproverCount, setPendingImproverCount] = useState<number>(0)
+  // Which user's window is open, so a slow lookup for someone else is ignored.
+  const adminUserModalIdRef = useRef<string | null>(null)
   const [selectedImprover, setSelectedImprover] = useState<Improver | null>(null)
   const [improverStatusDraft, setImproverStatusDraft] = useState<Improver["status"]>("pending")
   const [improverModalUpdating, setImproverModalUpdating] = useState<boolean>(false)
@@ -1125,10 +1148,11 @@ export default function AdminPage() {
     await submitProposerUpdate(payload)
   }
 
-  const getImprovers = async (search = improverSearch, page = improverPage) => {
+  const getImprovers = async (search = improverSearch, page = improverPage, statusFilter = improverStatusFilter) => {
     try {
       const params = new URLSearchParams({ page: String(page), count: "20" })
       if (search) params.set("search", search)
+      if (statusFilter !== "all") params.set("status", statusFilter)
       const res = await authFetch(`/admin/improvers?${params}`)
       if (!res.ok) throw new Error()
       const data = await res.json()
@@ -1139,11 +1163,76 @@ export default function AdminPage() {
     }
   }
 
-  const openImproverModal = (improver: Improver) => {
-    setSelectedImprover(improver)
-    setImproverStatusDraft(improver.status)
+  // Improver requests waiting on an admin, for the Users tab's badge. The list
+  // is capped at 100, which the badge shows as 99+.
+  const getPendingImproverCount = async () => {
+    try {
+      const res = await authFetch("/admin/improvers?status=pending&count=100")
+      if (!res.ok) return
+      const data = await res.json()
+      setPendingImproverCount(Array.isArray(data) ? data.length : 0)
+    } catch {
+      /* the badge is a convenience */
+    }
+  }
+
+  const fetchAdminUser = async (userId: string): Promise<UserResponse | null> => {
+    const params = new URLSearchParams({ page: "0", count: "5", search: userId })
+    const res = await authFetch(`/admin/users?${params}`)
+    if (!res.ok) return null
+    const data = await res.json()
+    const list: UserResponse[] = Array.isArray(data) ? data : (data as AdminUsersResponse).users || []
+    return list.find((candidate) => candidate.id === userId) ?? null
+  }
+
+  // A user's improver record, if they have one, for their user window.
+  const loadImproverFor = async (userId: string) => {
+    setImproverLookupLoading(true)
+    try {
+      const params = new URLSearchParams({ user_id: userId, count: "1" })
+      const res = await authFetch(`/admin/improvers?${params}`)
+      if (!res.ok) throw new Error()
+      const data = ((await res.json()) || []) as Improver[]
+      if (adminUserModalIdRef.current !== userId) return
+      const found = data.find((improver) => improver.user_id === userId) ?? null
+      setSelectedImprover(found)
+      if (found) setImproverStatusDraft(found.status)
+    } catch {
+      if (adminUserModalIdRef.current === userId) setImproverModalError("Couldn't load their improver details.")
+    } finally {
+      if (adminUserModalIdRef.current === userId) setImproverLookupLoading(false)
+    }
+  }
+
+  /** Opens a user's window: their profile, improver record, W-9 and app versions. */
+  const openAdminUser = (adminUser: UserResponse, improver?: Improver) => {
+    adminUserModalIdRef.current = adminUser.id
+    setSelectedAdminUser(adminUser)
+    setAdminUserModalOpen(true)
     setImproverModalError("")
-    setImproverModalOpen(true)
+    setImproverCredentialDraft("")
+    if (improver) {
+      setSelectedImprover(improver)
+      setImproverStatusDraft(improver.status)
+      setImproverLookupLoading(false)
+    } else {
+      setSelectedImprover(null)
+      void loadImproverFor(adminUser.id)
+    }
+  }
+
+  const openAdminUserById = async (userId: string, improver?: Improver) => {
+    try {
+      const found = await fetchAdminUser(userId)
+      if (!found) throw new Error()
+      openAdminUser(found, improver)
+    } catch {
+      toast({ title: "Couldn't open that user", description: "Try again in a moment.", variant: "destructive" })
+    }
+  }
+
+  const openImproverModal = (improver: Improver) => {
+    void openAdminUserById(improver.user_id, improver)
   }
 
   const updateImproverStatus = async (user_id: string, status: Improver["status"]) => {
@@ -1169,10 +1258,17 @@ export default function AdminPage() {
     }
   }
 
-  const saveImproverModal = async () => {
+  const saveImproverStatus = async () => {
     if (!selectedImprover) return
-    const ok = await updateImproverStatus(selectedImprover.user_id, improverStatusDraft)
-    if (ok) setImproverModalOpen(false)
+    const userId = selectedImprover.user_id
+    const ok = await updateImproverStatus(userId, improverStatusDraft)
+    if (!ok) return
+    void getPendingImproverCount()
+    void getImprovers(improverSearch, improverPage, improverStatusFilter)
+    // Approval changes their roles, so refresh the user and the list.
+    void getAdminUsers(adminUsersPage, debouncedAdminUsersSearch, debouncedAdminUsersVersionFilter)
+    const refreshed = await fetchAdminUser(userId).catch(() => null)
+    if (refreshed && adminUserModalIdRef.current === userId) setSelectedAdminUser(refreshed)
   }
 
   // Admins can grant/revoke credentials directly (no improver request needed).
@@ -1202,7 +1298,7 @@ export default function AdminPage() {
           : prev,
       )
       if (grant) setImproverCredentialDraft("")
-      void getImprovers(improverSearch, improverPage)
+      void getImprovers(improverSearch, improverPage, improverStatusFilter)
     } catch (err) {
       setImproverModalError(
         err instanceof Error && err.message ? err.message : "Unable to update credential right now.",
@@ -1791,9 +1887,15 @@ export default function AdminPage() {
   }, [credentialTypeModalSaving, credentialTypes, selectedCredentialType])
 
   useEffect(() => {
-    const nextTab = searchParams.get("tab")
-    if (isValidAdminTab(nextTab) && nextTab !== activeTab) {
-      setActiveTab(nextTab)
+    if (searchParams.get("tab") === "partners") {
+      // Partners live with the rest of the website tools now.
+      router.replace("/website?section=partners")
+      return
+    }
+    const next = resolveAdminTab(searchParams.get("tab"), searchParams.get("section"))
+    if (next) {
+      if (next.tab !== activeTab) setActiveTab(next.tab)
+      if (next.section && next.section !== sectionOf(next.tab)) setSectionOf(next.tab, next.section)
     }
 
     const nextAdminUsersPage = readQueryNumber("users_page", 0)
@@ -1866,6 +1968,9 @@ export default function AdminPage() {
     const params = new URLSearchParams(searchParams.toString())
 
     params.set("tab", activeTab)
+    const activeSection = adminSections[activeTab]
+    if (activeSection && activeSection !== ADMIN_SECTIONS[activeTab]?.[0]) params.set("section", activeSection)
+    else params.delete("section")
 
     if (adminUsersPage > 0) params.set("users_page", String(adminUsersPage))
     else params.delete("users_page")
@@ -1938,6 +2043,7 @@ export default function AdminPage() {
     }
   }, [
     activeTab,
+    adminSections,
     adminUsersPage,
     adminUsersSearch,
     adminUsersVersionFilter,
@@ -1981,6 +2087,7 @@ export default function AdminPage() {
     getAuthedMapLocations()
     getIssuers()
     getCredentialTypes()
+    void getPendingImproverCount()
   }, [])
 
   useEffect(() => {
@@ -2045,7 +2152,7 @@ export default function AdminPage() {
   }, [authFetch, status])
 
   useEffect(() => { getProposers(proposerSearch, proposerPage) }, [proposerSearch, proposerPage])
-  useEffect(() => { getImprovers(improverSearch, improverPage) }, [improverSearch, improverPage])
+  useEffect(() => { getImprovers(improverSearch, improverPage, improverStatusFilter) }, [improverSearch, improverPage, improverStatusFilter])
   useEffect(() => { getSupervisors(supervisorSearch, supervisorPage) }, [supervisorSearch, supervisorPage])
   useEffect(() => { getIssuerRequests(issuerRequestSearch, issuerRequestPage) }, [issuerRequestSearch, issuerRequestPage])
   useEffect(() => { getAdminWorkflows(adminWorkflowsSearch, adminWorkflowsPage, adminWorkflowsIncludeArchived) }, [adminWorkflowsSearch, adminWorkflowsPage, adminWorkflowsIncludeArchived])
@@ -2068,12 +2175,13 @@ export default function AdminPage() {
         break
       case "users":
         void getAdminUsers(adminUsersPage, debouncedAdminUsersSearch, debouncedAdminUsersVersionFilter)
+        void getPendingImproverCount()
+        break
+      case "analytics":
+        void fetchW9Overview()
         break
       case "events":
         void getUnallocatedBalance()
-        break
-      case "w9":
-        void fetchW9Overview()
         break
       case "affiliates":
         void getAffiliates(affiliateSearch, affiliatePage)
@@ -2081,21 +2189,16 @@ export default function AdminPage() {
       case "proposers":
         void getProposers(proposerSearch, proposerPage)
         break
-      case "improvers":
-        void getImprovers(improverSearch, improverPage)
-        break
       case "supervisors":
         void getSupervisors(supervisorSearch, supervisorPage)
         break
       case "workflows":
         void getAdminWorkflows(adminWorkflowsSearch, adminWorkflowsPage, adminWorkflowsIncludeArchived)
+        void getCredentialTypes()
         break
       case "issuers":
         void getIssuerRequests(issuerRequestSearch, issuerRequestPage)
         void getIssuers()
-        break
-      case "credential-types":
-        void getCredentialTypes()
         break
       default:
         break
@@ -2121,7 +2224,8 @@ export default function AdminPage() {
     issuerRequestPage,
   ])
 
-  // Tax & Escrow. No approve or reject any more: the vendor validates the form
+  // Escrow (Analytics) and each person's W-9 (their user window). No approve
+  // or reject any more: the vendor validates the form
   // and holds the tax identification number, so an admin eyeballing a wallet
   // address added delay without adding assurance.
   //
@@ -2762,19 +2866,25 @@ export default function AdminPage() {
               </TabsTrigger>
               <TabsTrigger value="users" className="gap-2">
                 <span>Users</span>
+                {pendingImproverCount > 0 && (
+                  <Badge
+                    variant="destructive"
+                    className="h-5 min-w-5 rounded-full px-1.5 text-xs"
+                    title="Improver requests waiting"
+                  >
+                    {pendingImproverCount > 99 ? "99+" : pendingImproverCount}
+                  </Badge>
+                )}
               </TabsTrigger>
               <TabsTrigger value="analytics" className="gap-2">
                 <span>Analytics</span>
                 <BarChart3 className="h-4 w-4 text-muted-foreground" />
-              </TabsTrigger>
-              <TabsTrigger value="balances" className="gap-2">
-                <span>Balances</span>
-                <Wallet className="h-4 w-4 text-muted-foreground" />
-              </TabsTrigger>
-              <TabsTrigger value="w9" className="gap-2">
-                <span>Tax & Escrow</span>
                 {(w9Overview?.rows?.length ?? 0) > 0 && (
-                  <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
+                  <Badge
+                    variant="destructive"
+                    className="h-5 min-w-5 rounded-full px-1.5 text-xs"
+                    title="People with money held until their W-9 clears"
+                  >
                     {w9Overview?.rows?.length ?? 0}
                   </Badge>
                 )}
@@ -2799,33 +2909,12 @@ export default function AdminPage() {
                   </Badge>
                 )}
               </TabsTrigger>
-              <TabsTrigger value="improvers" className="gap-2">
-                <span>Improvers</span>
-                {improvers.filter((improver) => improver.status === "pending").length > 0 && (
-                  <Badge variant="destructive" className="h-5 min-w-5 rounded-full px-1.5 text-xs">
-                    {improvers.filter((improver) => improver.status === "pending").length}
-                  </Badge>
-                )}
-              </TabsTrigger>
               <TabsTrigger value="workflows" className="gap-2">
                 <span>Workflows</span>
               </TabsTrigger>
-              <TabsTrigger value="credential-types" className="gap-2">
-                <span>Credential Types</span>
-              </TabsTrigger>
-              <TabsTrigger value="partners" className="gap-2">
-                <span>Partners</span>
-              </TabsTrigger>
-              <TabsTrigger value="payouts" className="gap-2">
-                <span>Payouts</span>
-              </TabsTrigger>
-              <TabsTrigger value="protocol" className="gap-2">
-                <span>Protocol</span>
-                <ShieldCheck className="h-4 w-4 text-muted-foreground" />
-              </TabsTrigger>
-              <TabsTrigger value="beta" className="gap-2">
-                <span>Beta features</span>
-                <FlaskConical className="h-4 w-4 text-muted-foreground" />
+              <TabsTrigger value="infrastructure" className="gap-2">
+                <span>Infrastructure</span>
+                <Server className="h-4 w-4 text-muted-foreground" />
               </TabsTrigger>
             </TabsList>
           }
@@ -2833,24 +2922,314 @@ export default function AdminPage() {
         <div className="container mx-auto">
           <div className="min-w-0">
 
+        {/* A user's window: opened from Users, from the improvers list, and
+            from escrow in Analytics. */}
+        <Dialog
+          open={adminUserModalOpen}
+          onOpenChange={(open) => {
+            setAdminUserModalOpen(open)
+            if (!open) {
+              setSelectedAdminUser(null)
+              adminUserModalIdRef.current = null
+            }
+          }}
+        >
+          <DialogContent className="w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>{selectedAdminUser?.contact_name || "User"}</DialogTitle>
+              <DialogDescription className="break-all font-mono text-xs">
+                {selectedAdminUser?.id}
+              </DialogDescription>
+            </DialogHeader>
+            {selectedAdminUser && (
+              <div className="space-y-6">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium uppercase text-muted-foreground">Contact</p>
+                    <p className="break-all text-sm">{selectedAdminUser.contact_email || "No email on profile"}</p>
+                    <p className="text-sm text-muted-foreground">{selectedAdminUser.contact_phone || "No phone on profile"}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium uppercase text-muted-foreground">Primary wallet</p>
+                    <p className="break-all font-mono text-xs text-muted-foreground">
+                      {selectedAdminUser.primary_wallet_address || "No primary wallet"}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium uppercase text-muted-foreground">Roles</p>
+                    <div className="flex flex-wrap gap-1">
+                      {getAdminUserRoleLabels(selectedAdminUser).length === 0 ? (
+                        <Badge variant="outline">User</Badge>
+                      ) : (
+                        getAdminUserRoleLabels(selectedAdminUser).map((role) => (
+                          <Badge key={`modal-${selectedAdminUser.id}-${role}`} variant={role === "Admin" ? "default" : "secondary"}>
+                            {role}
+                          </Badge>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium uppercase text-muted-foreground">Email opt-in</p>
+                    <Badge variant={selectedAdminUser.mailing_list_opt_in ? "default" : "outline"}>
+                      {selectedAdminUser.mailing_list_opt_in ? "Opted in" : "Not opted in"}
+                    </Badge>
+                    <p className="text-xs text-muted-foreground">
+                      {formatAdminUserDateTime(selectedAdminUser.mailing_list_opt_in_at)}
+                    </p>
+                  </div>
+                </div>
+
+                {(improverLookupLoading || improverModalError || selectedImprover?.user_id === selectedAdminUser.id) && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+                        Improver
+                        <InfoTip>Their request to do paid workflow steps, and the credentials that let them claim them.</InfoTip>
+                      </h4>
+                      {selectedImprover && (
+                        <Badge
+                          variant={
+                            selectedImprover.status === "approved"
+                              ? "default"
+                              : selectedImprover.status === "rejected"
+                                ? "destructive"
+                                : "outline"
+                          }
+                        >
+                          {formatStatusLabel(selectedImprover.status)}
+                        </Badge>
+                      )}
+                    </div>
+                    {!selectedImprover ? (
+                      improverLookupLoading ? (
+                        <div className="flex items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Loading their improver details…
+                        </div>
+                      ) : null
+                    ) : (
+                      <div className="space-y-4 rounded-md border p-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <p className="text-xs font-medium uppercase text-muted-foreground">On their request</p>
+                            <p className="text-sm">
+                              {selectedImprover.first_name} {selectedImprover.last_name}
+                            </p>
+                            <p className="break-all text-sm text-muted-foreground">{selectedImprover.email}</p>
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-xs font-medium uppercase text-muted-foreground">Payout wallet</p>
+                            <p className="break-all font-mono text-xs text-muted-foreground">
+                              {selectedImprover.primary_rewards_account || "No payout wallet set"}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <p className="text-xs font-medium uppercase text-muted-foreground">Credentials</p>
+                          {selectedImprover.active_credentials.length === 0 ? (
+                            <div className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                              No active credentials
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              {selectedImprover.active_credentials.map((credential) => (
+                                <Badge key={credential} variant="outline" className="gap-1 pr-1">
+                                  {formatCredentialLabel(credential, credentialLabelMap)}
+                                  <button
+                                    type="button"
+                                    aria-label={`Revoke ${formatCredentialLabel(credential, credentialLabelMap)}`}
+                                    className="rounded-full p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                                    disabled={credentialActionBusy !== null}
+                                    onClick={() => void setImproverCredential(credential, false)}
+                                  >
+                                    {credentialActionBusy === credential ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <X className="h-3 w-3" />
+                                    )}
+                                  </button>
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
+                          {/* Grant a credential directly — no request needed. */}
+                          {(() => {
+                            const grantable = credentialTypes.filter(
+                              (ct) => !selectedImprover.active_credentials.includes(ct.value),
+                            )
+                            return (
+                              <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                                <CredentialPicker
+                                  className="flex-1"
+                                  types={credentialTypes}
+                                  value={improverCredentialDraft}
+                                  onChange={setImproverCredentialDraft}
+                                  isDisabled={(value) => selectedImprover.active_credentials.includes(value)}
+                                  labelOf={(ct) => formatCredentialLabel(ct.value, credentialLabelMap)}
+                                  placeholder={grantable.length === 0 ? "All credentials granted" : "Grant a credential…"}
+                                  disabled={credentialActionBusy !== null || grantable.length === 0}
+                                />
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  className="shrink-0"
+                                  disabled={!improverCredentialDraft || credentialActionBusy !== null}
+                                  onClick={() => void setImproverCredential(improverCredentialDraft, true)}
+                                >
+                                  {credentialActionBusy === improverCredentialDraft ? (
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <Plus className="mr-2 h-4 w-4" />
+                                  )}
+                                  Grant
+                                </Button>
+                              </div>
+                            )
+                          })()}
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="admin-user-improver-status">Approval</Label>
+                          <div className="flex flex-col gap-2 sm:flex-row">
+                            <Select
+                              value={improverStatusDraft}
+                              onValueChange={(value) => setImproverStatusDraft(value as Improver["status"])}
+                            >
+                              <SelectTrigger id="admin-user-improver-status" className="sm:max-w-[220px]">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="pending">Pending</SelectItem>
+                                <SelectItem value="approved">Approved</SelectItem>
+                                <SelectItem value="rejected">Rejected</SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <Button
+                              type="button"
+                              className="shrink-0"
+                              onClick={() => void saveImproverStatus()}
+                              disabled={improverModalUpdating || improverStatusDraft === selectedImprover.status}
+                            >
+                              {improverModalUpdating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                              Save approval
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {improverModalError && (
+                      <div className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-600 dark:bg-red-900/20">
+                        <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                        <span>{improverModalError}</span>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                <UserW9Section
+                  key={selectedAdminUser.id}
+                  userId={selectedAdminUser.id}
+                  name={selectedAdminUser.contact_name || selectedAdminUser.contact_email || "this person"}
+                  hold={w9Overview?.rows?.find((row) => row.user_id === selectedAdminUser.id) ?? null}
+                  onRequested={() => void fetchW9Overview()}
+                />
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <h4 className="text-sm font-semibold">Client versions</h4>
+                    <Badge variant="outline">{selectedAdminUser.client_devices?.length || 0}</Badge>
+                  </div>
+                  {(selectedAdminUser.client_devices || []).length === 0 ? (
+                    <p className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">
+                      No client version observations recorded.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-md border">
+                      <table className="w-full min-w-[680px] text-sm">
+                        <thead className="bg-muted/60 text-left text-xs uppercase text-muted-foreground">
+                          <tr>
+                            <th className="px-3 py-2 font-medium">Platform</th>
+                            <th className="px-3 py-2 font-medium">Version</th>
+                            <th className="px-3 py-2 font-medium">Source</th>
+                            <th className="px-3 py-2 font-medium">First seen</th>
+                            <th className="px-3 py-2 font-medium">Last seen</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          {(selectedAdminUser.client_devices || []).map((device) => (
+                            <tr key={device.id}>
+                              <td className="px-3 py-2 capitalize">{device.platform || "unknown"}</td>
+                              <td className="px-3 py-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Badge variant={device.legacy_inferred ? "destructive" : "secondary"}>
+                                    {device.version_label || "Unknown"}
+                                  </Badge>
+                                  {device.legacy_inferred && <span className="text-xs text-muted-foreground">inferred</span>}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 text-xs text-muted-foreground">{device.source || "unknown"}</td>
+                              <td className="px-3 py-2 text-xs text-muted-foreground">
+                                {formatAdminUserDateTime(device.first_seen_at)}
+                              </td>
+                              <td className="px-3 py-2 text-xs text-muted-foreground">
+                                {formatAdminUserDateTime(device.last_seen_at)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {selectedAdminUser.is_merchant && (
+                  <p className="text-xs text-muted-foreground">
+                    To reset this merchant&apos;s merchant mode PIN, open their location in the Merchants tab.
+                  </p>
+                )}
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+
         <TabsContent value="analytics" className="space-y-6">
-          <AdminAnalyticsPanel />
+          <AdminAnalyticsPanel
+            afterSummary={
+              <EscrowBreakdown
+                overview={w9Overview}
+                loading={w9Loading}
+                onOpenUser={(userId) => void openAdminUserById(userId)}
+              />
+            }
+          />
         </TabsContent>
 
-        <TabsContent value="partners" className="space-y-6">
-          <PartnersPanel />
-        </TabsContent>
-
-        <TabsContent value="payouts" className="space-y-6">
-          <MerchantPayoutsPanel />
-        </TabsContent>
-
-        <TabsContent value="protocol" className="space-y-6">
-          <ProtocolPanel />
-        </TabsContent>
-
-        <TabsContent value="beta" className="space-y-6">
-          <BetaFeaturesPanel />
+        <TabsContent value="infrastructure" className="space-y-6">
+          <Tabs
+            value={sectionOf("infrastructure")}
+            onValueChange={(value) => setSectionOf("infrastructure", value)}
+            className="space-y-6"
+          >
+            <AdminSectionTabs
+              label="Infrastructure sections"
+              sections={[
+                { value: "balances", label: "Balances", icon: Wallet },
+                { value: "protocol", label: "Protocol", icon: ShieldCheck },
+                { value: "beta", label: "Beta features", icon: FlaskConical },
+              ]}
+            />
+            <TabsContent value="balances" className="mt-0 space-y-6">
+              <BalancesPanel />
+            </TabsContent>
+            <TabsContent value="protocol" className="mt-0 space-y-6">
+              <ProtocolPanel />
+            </TabsContent>
+            <TabsContent value="beta" className="mt-0 space-y-6">
+              <BetaFeaturesPanel />
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         <TabsContent value="tokens" className="space-y-6">
@@ -3242,622 +3621,535 @@ export default function AdminPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="balances" className="space-y-6">
-          <BalancesPanel />
-        </TabsContent>
-
         <TabsContent value="users" className="space-y-6">
-          {adminUsersError && (
-            <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-              <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-              <span>{adminUsersError}</span>
-            </div>
-          )}
+          <Tabs value={sectionOf("users")} onValueChange={(value) => setSectionOf("users", value)} className="space-y-6">
+            <AdminSectionTabs
+              label="User sections"
+              sections={[
+                { value: "all", label: "All users" },
+                { value: "improvers", label: "Improvers", badge: pendingImproverCount },
+              ]}
+            />
+            <TabsContent value="all" className="mt-0 space-y-6">
+              {adminUsersError && (
+                <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+                  <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                  <span>{adminUsersError}</span>
+                </div>
+              )}
 
-          <Dialog
-            open={adminUserModalOpen}
-            onOpenChange={(open) => {
-              setAdminUserModalOpen(open)
-              if (!open) {
-                setSelectedAdminUser(null)
-              }
-            }}
-          >
-            <DialogContent className="w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-              <DialogHeader>
-                <DialogTitle>{selectedAdminUser?.contact_name || "User"}</DialogTitle>
-                <DialogDescription className="break-all font-mono text-xs">
-                  {selectedAdminUser?.id}
-                </DialogDescription>
-              </DialogHeader>
-              {selectedAdminUser && (
-                <div className="space-y-6">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="space-y-1">
-                      <p className="text-xs font-medium uppercase text-muted-foreground">Contact</p>
-                      <p className="break-all text-sm">{selectedAdminUser.contact_email || "No email on profile"}</p>
-                      <p className="text-sm text-muted-foreground">{selectedAdminUser.contact_phone || "No phone on profile"}</p>
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <CardTitle className="flex items-center gap-2 text-2xl">
+                        <Users className="h-5 w-5" />
+                        Users
+                        <InfoTip>
+                          Accounts created in SFLUV. Open someone for their improver status and credentials, their W-9, and
+                          their app versions. Export lists the people who opted in to email.
+                        </InfoTip>
+                      </CardTitle>
                     </div>
-                    <div className="space-y-1">
-                      <p className="text-xs font-medium uppercase text-muted-foreground">Primary wallet</p>
-                      <p className="break-all font-mono text-xs text-muted-foreground">
-                        {selectedAdminUser.primary_wallet_address || "No primary wallet"}
-                      </p>
+                    <Button
+                      variant="outline"
+                      className="w-full sm:w-auto"
+                      onClick={() => void exportAdminEmailList()}
+                      disabled={adminEmailExporting}
+                    >
+                      {adminEmailExporting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                      Export email list
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+                    <div className="space-y-2">
+                      <Label htmlFor="admin-users-search">Search users</Label>
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          id="admin-users-search"
+                          value={adminUsersSearch}
+                          onChange={(event) => {
+                            setAdminUsersPage(0)
+                            setAdminUsersSearch(event.target.value)
+                          }}
+                          className="pl-9"
+                          placeholder="Name, email, phone, wallet, DID"
+                        />
+                      </div>
                     </div>
                     <div className="space-y-2">
-                      <p className="text-xs font-medium uppercase text-muted-foreground">Roles</p>
-                      <div className="flex flex-wrap gap-1">
-                        {getAdminUserRoleLabels(selectedAdminUser).length === 0 ? (
-                          <Badge variant="outline">User</Badge>
-                        ) : (
-                          getAdminUserRoleLabels(selectedAdminUser).map((role) => (
-                            <Badge key={`modal-${selectedAdminUser.id}-${role}`} variant={role === "Admin" ? "default" : "secondary"}>
-                              {role}
-                            </Badge>
-                          ))
-                        )}
+                      <Label htmlFor="admin-users-version-filter">App versions</Label>
+                      <Input
+                        id="admin-users-version-filter"
+                        value={adminUsersVersionFilter}
+                        onChange={(event) => {
+                          setAdminUsersPage(0)
+                          setAdminUsersVersionFilter(event.target.value)
+                        }}
+                        placeholder="Version or build"
+                      />
+                    </div>
+                  </div>
+
+                  {adminUsersVersionCounts.length > 0 && (
+                    <div className="rounded-lg border bg-muted/20 p-4">
+                      <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+                            App version breakdown
+                            <InfoTip>Latest recorded app version across {adminUsersVersionCountsTotal} active users</InfoTip>
+                          </h4>
+                        </div>
+                        <Badge variant="outline">{adminUsersVersionCounts.length} buckets</Badge>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {adminUsersVersionCounts.map((count) => {
+                          const filterValue = getAdminUsersVersionFilterValue(count)
+                          const selected = filterValue
+                            ? selectedAdminUserVersions.some((entry) => entry.toLowerCase() === filterValue.toLowerCase())
+                            : false
+                          return (
+                            <button
+                              key={`${count.version_label}-${count.unknown ? "unknown" : "known"}-${count.legacy_inferred ? "legacy" : "current"}`}
+                              type="button"
+                              disabled={!filterValue}
+                              onClick={() => filterValue && toggleAdminUsersVersionFilter(filterValue)}
+                              className={cn(
+                                "flex min-h-[72px] items-center justify-between gap-3 rounded-md border bg-background px-3 py-2 text-left transition-colors",
+                                filterValue ? "hover:bg-muted/60" : "cursor-default opacity-80",
+                                selected && "border-primary bg-primary/5",
+                              )}
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium">
+                                  {count.version_label || "Unknown / no version"}
+                                </p>
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  {count.legacy_inferred && <Badge variant="destructive">Inferred legacy</Badge>}
+                                  {count.unknown && <Badge variant="outline">No backend version</Badge>}
+                                </div>
+                              </div>
+                              <span className="text-2xl font-semibold tabular-nums">{count.user_count}</span>
+                            </button>
+                          )
+                        })}
                       </div>
                     </div>
-                    <div className="space-y-1">
-                      <p className="text-xs font-medium uppercase text-muted-foreground">Email opt-in</p>
-                      <Badge variant={selectedAdminUser.mailing_list_opt_in ? "default" : "outline"}>
-                        {selectedAdminUser.mailing_list_opt_in ? "Opted in" : "Not opted in"}
-                      </Badge>
-                      <p className="text-xs text-muted-foreground">
-                        {formatAdminUserDateTime(selectedAdminUser.mailing_list_opt_in_at)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <h4 className="text-sm font-semibold">Client versions</h4>
-                      <Badge variant="outline">{selectedAdminUser.client_devices?.length || 0}</Badge>
-                    </div>
-                    {(selectedAdminUser.client_devices || []).length === 0 ? (
-                      <p className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">
-                        No client version observations recorded.
-                      </p>
-                    ) : (
-                      <div className="overflow-x-auto rounded-md border">
-                        <table className="w-full min-w-[680px] text-sm">
-                          <thead className="bg-muted/60 text-left text-xs uppercase text-muted-foreground">
-                            <tr>
-                              <th className="px-3 py-2 font-medium">Platform</th>
-                              <th className="px-3 py-2 font-medium">Version</th>
-                              <th className="px-3 py-2 font-medium">Source</th>
-                              <th className="px-3 py-2 font-medium">First seen</th>
-                              <th className="px-3 py-2 font-medium">Last seen</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y">
-                            {(selectedAdminUser.client_devices || []).map((device) => (
-                              <tr key={device.id}>
-                                <td className="px-3 py-2 capitalize">{device.platform || "unknown"}</td>
-                                <td className="px-3 py-2">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <Badge variant={device.legacy_inferred ? "destructive" : "secondary"}>
-                                      {device.version_label || "Unknown"}
-                                    </Badge>
-                                    {device.legacy_inferred && <span className="text-xs text-muted-foreground">inferred</span>}
-                                  </div>
-                                </td>
-                                <td className="px-3 py-2 text-xs text-muted-foreground">{device.source || "unknown"}</td>
-                                <td className="px-3 py-2 text-xs text-muted-foreground">
-                                  {formatAdminUserDateTime(device.first_seen_at)}
-                                </td>
-                                <td className="px-3 py-2 text-xs text-muted-foreground">
-                                  {formatAdminUserDateTime(device.last_seen_at)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-
-                  {selectedAdminUser.is_merchant && (
-                    <p className="text-xs text-muted-foreground">
-                      To reset this merchant&apos;s merchant mode PIN, open their location in the Merchants tab.
-                    </p>
                   )}
-                </div>
-              )}
-            </DialogContent>
-          </Dialog>
 
-          <Card>
-            <CardHeader>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <CardTitle className="flex items-center gap-2 text-2xl">
-                    <Users className="h-5 w-5" />
-                    Users
-                    <InfoTip>View accounts created in SFLUV and export opted-in email contacts.</InfoTip>
-                  </CardTitle>
-                </div>
-                <Button
-                  variant="outline"
-                  className="w-full sm:w-auto"
-                  onClick={() => void exportAdminEmailList()}
-                  disabled={adminEmailExporting}
-                >
-                  {adminEmailExporting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Download className="h-4 w-4" />
-                  )}
-                  Export email list
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-                <div className="space-y-2">
-                  <Label htmlFor="admin-users-search">Search users</Label>
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="admin-users-search"
-                      value={adminUsersSearch}
-                      onChange={(event) => {
-                        setAdminUsersPage(0)
-                        setAdminUsersSearch(event.target.value)
-                      }}
-                      className="pl-9"
-                      placeholder="Name, email, phone, wallet, DID"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="admin-users-version-filter">App versions</Label>
-                  <Input
-                    id="admin-users-version-filter"
-                    value={adminUsersVersionFilter}
-                    onChange={(event) => {
-                      setAdminUsersPage(0)
-                      setAdminUsersVersionFilter(event.target.value)
-                    }}
-                    placeholder="Version or build"
-                  />
-                </div>
-              </div>
-
-              {adminUsersVersionCounts.length > 0 && (
-                <div className="rounded-lg border bg-muted/20 p-4">
-                  <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <h4 className="flex items-center gap-1.5 text-sm font-semibold">
-                        App version breakdown
-                        <InfoTip>Latest recorded app version across {adminUsersVersionCountsTotal} active users</InfoTip>
-                      </h4>
-                    </div>
-                    <Badge variant="outline">{adminUsersVersionCounts.length} buckets</Badge>
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {adminUsersVersionCounts.map((count) => {
-                      const filterValue = getAdminUsersVersionFilterValue(count)
-                      const selected = filterValue
-                        ? selectedAdminUserVersions.some((entry) => entry.toLowerCase() === filterValue.toLowerCase())
-                        : false
+                  <div className="flex flex-wrap items-center gap-2">
+                    {adminUsersVersionOptions.map((version) => {
+                      const selected = selectedAdminUserVersions.some((entry) => entry.toLowerCase() === version.toLowerCase())
                       return (
-                        <button
-                          key={`${count.version_label}-${count.unknown ? "unknown" : "known"}-${count.legacy_inferred ? "legacy" : "current"}`}
+                        <Button
+                          key={version}
                           type="button"
-                          disabled={!filterValue}
-                          onClick={() => filterValue && toggleAdminUsersVersionFilter(filterValue)}
-                          className={cn(
-                            "flex min-h-[72px] items-center justify-between gap-3 rounded-md border bg-background px-3 py-2 text-left transition-colors",
-                            filterValue ? "hover:bg-muted/60" : "cursor-default opacity-80",
-                            selected && "border-primary bg-primary/5",
-                          )}
+                          variant={selected ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => toggleAdminUsersVersionFilter(version)}
                         >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {count.version_label || "Unknown / no version"}
-                            </p>
-                            <div className="mt-1 flex flex-wrap items-center gap-1">
-                              {count.legacy_inferred && <Badge variant="destructive">Inferred legacy</Badge>}
-                              {count.unknown && <Badge variant="outline">No backend version</Badge>}
-                            </div>
-                          </div>
-                          <span className="text-2xl font-semibold tabular-nums">{count.user_count}</span>
-                        </button>
+                          {version}
+                        </Button>
                       )
                     })}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2">
-                {adminUsersVersionOptions.map((version) => {
-                  const selected = selectedAdminUserVersions.some((entry) => entry.toLowerCase() === version.toLowerCase())
-                  return (
-                    <Button
-                      key={version}
-                      type="button"
-                      variant={selected ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => toggleAdminUsersVersionFilter(version)}
-                    >
-                      {version}
-                    </Button>
-                  )
-                })}
-                {(adminUsersSearch || adminUsersVersionFilter) && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setAdminUsersPage(0)
-                      setAdminUsersSearch("")
-                      setAdminUsersVersionFilter("")
-                    }}
-                  >
-                    <X className="h-4 w-4" />
-                    Clear
-                  </Button>
-                )}
-              </div>
-
-              <div className="text-sm text-muted-foreground">
-                Showing{" "}
-                {adminUsersTotal === 0
-                  ? "0"
-                  : `${adminUsersPage * adminUsersCount + 1}-${Math.min((adminUsersPage + 1) * adminUsersCount, adminUsersTotal)}`}{" "}
-                of {adminUsersTotal} users
-              </div>
-
-              {adminUsersLoading ? (
-                <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Loading users...
-                </div>
-              ) : adminUsers.length === 0 ? (
-                <div className="text-center py-8">
-                  <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-medium">No Users Found</h3>
-                </div>
-              ) : (
-                <div className="overflow-x-auto rounded-lg border">
-                  <table className="w-full min-w-[1100px] text-sm">
-                    <thead className="bg-muted/60 text-left text-xs uppercase text-muted-foreground">
-                      <tr>
-                        <th className="px-4 py-3 font-medium">User</th>
-                        <th className="px-4 py-3 font-medium">Contact</th>
-                        <th className="px-4 py-3 font-medium">Roles</th>
-                        <th className="px-4 py-3 font-medium">App version</th>
-                        <th className="px-4 py-3 font-medium">Email opt-in</th>
-                        <th className="px-4 py-3 font-medium">Primary wallet</th>
-                        <th className="px-4 py-3 font-medium">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {adminUsers.map((adminUser) => {
-                        const roleLabels = getAdminUserRoleLabels(adminUser)
-                        const latestDevice = getAdminUserLatestClientDevice(adminUser)
-                        return (
-                          <tr key={adminUser.id} className="align-top">
-                            <td className="px-4 py-3">
-                              <p className="font-medium text-black dark:text-white">
-                                {adminUser.contact_name || "Unnamed user"}
-                              </p>
-                              <p className="break-all font-mono text-xs text-muted-foreground">{adminUser.id}</p>
-                            </td>
-                            <td className="px-4 py-3">
-                              <p className="break-all">{adminUser.contact_email || "No email on profile"}</p>
-                              {adminUser.contact_phone && (
-                                <p className="mt-1 text-xs text-muted-foreground">{adminUser.contact_phone}</p>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              {roleLabels.length === 0 ? (
-                                <Badge variant="outline">User</Badge>
-                              ) : (
-                                <div className="flex max-w-[260px] flex-wrap gap-1">
-                                  {roleLabels.map((role) => (
-                                    <Badge key={`${adminUser.id}-${role}`} variant={role === "Admin" ? "default" : "secondary"}>
-                                      {role}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge variant={latestDevice?.legacy_inferred ? "destructive" : latestDevice ? "secondary" : "outline"}>
-                                {getAdminUserClientVersionSummary(adminUser)}
-                              </Badge>
-                              {latestDevice && (
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                  {latestDevice.platform || "unknown"} · {formatAdminUserDateTime(latestDevice.last_seen_at)}
-                                </p>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge variant={adminUser.mailing_list_opt_in ? "default" : "outline"}>
-                                {adminUser.mailing_list_opt_in ? "Opted in" : "Not opted in"}
-                              </Badge>
-                              {adminUser.mailing_list_opt_in && (
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                  {formatAdminUserDateTime(adminUser.mailing_list_opt_in_at)}
-                                </p>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              <p className="max-w-[260px] break-all font-mono text-xs text-muted-foreground">
-                                {adminUser.primary_wallet_address || "No primary wallet"}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setSelectedAdminUser(adminUser)
-                                  setAdminUserModalOpen(true)
-                                }}
-                              >
-                                <Eye className="h-4 w-4" />
-                                View
-                              </Button>
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between pt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setAdminUsersPage((page) => Math.max(0, page - 1))}
-                  disabled={!canLoadPreviousAdminUsersPage || adminUsersLoading}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  Previous
-                </Button>
-                <span className="text-sm text-muted-foreground">Page {adminUsersPage + 1}</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setAdminUsersPage((page) => page + 1)}
-                  disabled={!canLoadNextAdminUsersPage || adminUsersLoading}
-                >
-                  Next
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="merchants" className="space-y-6">
-          <Card>
-            <CardHeader className="gap-3">
-              <CardTitle className="flex items-center gap-2 text-2xl">
-                <Users className="h-6 w-6" />
-                Manage Merchants
-              </CardTitle>
-              <div className="flex flex-col gap-3">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search merchants..."
-                    value={merchantSearch}
-                    onChange={(e) => setMerchantSearch(e.target.value)}
-                    className="pl-9"
-                  />
-                </div>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                  <div className="text-sm text-muted-foreground">
-                    Showing {filteredMerchants.length} of {authedMapLocations.length} merchant applications
-                  </div>
-                  <div className="w-full sm:w-[220px] space-y-2">
-                    <Label className="text-xs text-muted-foreground">Filter by status</Label>
-                    <Select value={merchantStatusFilter} onValueChange={setMerchantStatusFilter}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="All statuses" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All</SelectItem>
-                        <SelectItem value="approved">Approved</SelectItem>
-                        <SelectItem value="setup">Setup</SelectItem>
-                        <SelectItem value="pending">Pending</SelectItem>
-                        <SelectItem value="rejected">Rejected</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {filteredMerchants.length === 0 ? (
-                <div className="text-center py-8">
-                  <Building2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-medium">No Merchant Applications</h3>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {filteredMerchants.map((location) => (
-                    <Card
-                      key={location.id}
-                      className="cursor-pointer hover:shadow-md transition-shadow"
-                      onClick={() => openMerchantModal(location)}
-                    >
-                      <CardContent className="p-4">
-                        <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
-                          <div className="flex min-w-0 flex-1 items-start gap-4">
-                            <Avatar className="h-12 w-12">
-                              {/* The merchant's own uploads, in the order that
-                                  identifies a listing at avatar size: the icon
-                                  is a mark chosen to be legible this small, the
-                                  photo is the fallback. image_url is not used —
-                                  it holds a Google Maps *page* link captured at
-                                  creation, so it never resolves to an image and
-                                  this avatar has always fallen through to the
-                                  placeholder. */}
-                              <AvatarImage src={location.icon_url || location.photo_url || "/placeholder.svg"} alt={location.name} />
-                              <AvatarFallback>
-                                {location.name
-                                  .split(" ")
-                                  .filter(Boolean)
-                                  .slice(0, 2)
-                                  .map((n) => n[0])
-                                  .join("")}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="flex-1 space-y-2">
-                              <div>
-                                <h4 className="font-semibold">{location.name}</h4>
-                                <p className="text-sm text-muted-foreground">{location.type}</p>
-                              </div>
-                              <div className="grid gap-1 text-sm">
-                                <div className="flex items-center gap-2">
-                                  <Mail className="h-3 w-3" />
-                                  <span className="break-all">{location.email}</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <Phone className="h-3 w-3" />
-                                  <span>{location.phone}</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <MapPin className="h-3 w-3" />
-                                  <span className="break-words">
-                                    {location.street}, {location.city}, {location.state}{" "}
-                                    {location.zip}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                          <Badge
-                            variant={
-                              approvalToStatus(location) === "approved"
-                                ? "default"
-                                : approvalToStatus(location) === "setup"
-                                  ? "secondary"
-                                  : approvalToStatus(location) === "rejected"
-                                    ? "destructive"
-                                    : "outline"
-                            }
-                          >
-                            {formatStatusLabel(approvalToStatus(location))}
-                          </Badge>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="w9" className="space-y-6">
-          <W9RequestPanel />
-          <Card>
-            <CardHeader className="gap-3">
-              <CardTitle className="flex items-center gap-2 text-2xl">
-                <FileCheck className="h-6 w-6" />
-                W9 Submissions Pending Approval
-              </CardTitle>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary" className="text-sm px-3 py-1">
-                  {w9Overview?.people_with_holds ?? 0} with money held
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {w9Loading ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 className="h-6 w-6 animate-spin" />
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  {/* Escrow is reserved and must not be allocated elsewhere, so
-                      it is subtracted here. There is no coverage shortfall to
-                      report any more: a hold can never accumulate, because the
-                      payment after one is refused rather than held too. */}
-                  <div className="rounded-lg border p-4 font-mono text-sm space-y-1">
-                    <div className="flex justify-between">
-                      <span>Faucet on-chain</span>
-                      <span>{w9Overview?.faucet_sfluv ?? "0"} SFLUV</span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>&minus; allocated</span>
-                      <span>{w9Overview?.allocated_sfluv ?? "0"}</span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>&minus; escrowed (reserved)</span>
-                      <span>{w9Overview?.escrowed_sfluv ?? "0"}</span>
-                    </div>
-                    <div className="flex justify-between border-t pt-1 font-semibold">
-                      <span>Available to allocate</span>
-                      <span>{w9Overview?.available_sfluv ?? "0"} SFLUV</span>
-                    </div>
-                    {(w9Overview?.oldest_escrow_age_days ?? 0) > 0 && (
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>Oldest hold</span>
-                        <span>{w9Overview?.oldest_escrow_age_days} days</span>
-                      </div>
+                    {(adminUsersSearch || adminUsersVersionFilter) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setAdminUsersPage(0)
+                          setAdminUsersSearch("")
+                          setAdminUsersVersionFilter("")
+                        }}
+                      >
+                        <X className="h-4 w-4" />
+                        Clear
+                      </Button>
                     )}
                   </div>
 
-                  {(w9Overview?.rows?.length ?? 0) === 0 ? (
-                    <div className="text-center py-8 text-muted-foreground">
-                      Nobody has money held right now.
+                  <div className="text-sm text-muted-foreground">
+                    Showing{" "}
+                    {adminUsersTotal === 0
+                      ? "0"
+                      : `${adminUsersPage * adminUsersCount + 1}-${Math.min((adminUsersPage + 1) * adminUsersCount, adminUsersTotal)}`}{" "}
+                    of {adminUsersTotal} users
+                  </div>
+
+                  {adminUsersLoading ? (
+                    <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading users...
+                    </div>
+                  ) : adminUsers.length === 0 ? (
+                    <div className="text-center py-8">
+                      <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                      <h3 className="text-lg font-medium">No Users Found</h3>
                     </div>
                   ) : (
-                    <div className="space-y-3">
-                      {w9Overview?.rows?.map((row) => (
-                        <Card key={`${row.user_id}-${row.tax_year}`}>
-                          <CardContent className="p-4 space-y-2">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <p className="font-medium truncate">
-                                  {row.contact_name || row.contact_email || row.user_id}
+                    <div className="overflow-x-auto rounded-lg border">
+                      <table className="w-full min-w-[1100px] text-sm">
+                        <thead className="bg-muted/60 text-left text-xs uppercase text-muted-foreground">
+                          <tr>
+                            <th className="px-4 py-3 font-medium">User</th>
+                            <th className="px-4 py-3 font-medium">Contact</th>
+                            <th className="px-4 py-3 font-medium">Roles</th>
+                            <th className="px-4 py-3 font-medium">App version</th>
+                            <th className="px-4 py-3 font-medium">Email opt-in</th>
+                            <th className="px-4 py-3 font-medium">Primary wallet</th>
+                            <th className="px-4 py-3 font-medium">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          {adminUsers.map((adminUser) => {
+                            const roleLabels = getAdminUserRoleLabels(adminUser)
+                            const latestDevice = getAdminUserLatestClientDevice(adminUser)
+                            return (
+                              <tr key={adminUser.id} className="align-top">
+                                <td className="px-4 py-3">
+                                  <p className="font-medium text-black dark:text-white">
+                                    {adminUser.contact_name || "Unnamed user"}
+                                  </p>
+                                  <p className="break-all font-mono text-xs text-muted-foreground">{adminUser.id}</p>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <p className="break-all">{adminUser.contact_email || "No email on profile"}</p>
+                                  {adminUser.contact_phone && (
+                                    <p className="mt-1 text-xs text-muted-foreground">{adminUser.contact_phone}</p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3">
+                                  {roleLabels.length === 0 ? (
+                                    <Badge variant="outline">User</Badge>
+                                  ) : (
+                                    <div className="flex max-w-[260px] flex-wrap gap-1">
+                                      {roleLabels.map((role) => (
+                                        <Badge key={`${adminUser.id}-${role}`} variant={role === "Admin" ? "default" : "secondary"}>
+                                          {role}
+                                        </Badge>
+                                      ))}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <Badge variant={latestDevice?.legacy_inferred ? "destructive" : latestDevice ? "secondary" : "outline"}>
+                                    {getAdminUserClientVersionSummary(adminUser)}
+                                  </Badge>
+                                  {latestDevice && (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      {latestDevice.platform || "unknown"} · {formatAdminUserDateTime(latestDevice.last_seen_at)}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <Badge variant={adminUser.mailing_list_opt_in ? "default" : "outline"}>
+                                    {adminUser.mailing_list_opt_in ? "Opted in" : "Not opted in"}
+                                  </Badge>
+                                  {adminUser.mailing_list_opt_in && (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      {formatAdminUserDateTime(adminUser.mailing_list_opt_in_at)}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <p className="max-w-[260px] break-all font-mono text-xs text-muted-foreground">
+                                    {adminUser.primary_wallet_address || "No primary wallet"}
+                                  </p>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => openAdminUser(adminUser)}
+                                  >
+                                    <Eye className="h-4 w-4" />
+                                    View
+                                  </Button>
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAdminUsersPage((page) => Math.max(0, page - 1))}
+                      disabled={!canLoadPreviousAdminUsersPage || adminUsersLoading}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Button>
+                    <span className="text-sm text-muted-foreground">Page {adminUsersPage + 1}</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAdminUsersPage((page) => page + 1)}
+                      disabled={!canLoadNextAdminUsersPage || adminUsersLoading}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+            <TabsContent value="improvers" className="mt-0 space-y-6">
+              {improversError && (
+                <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+                  <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                  <span>{improversError}</span>
+                </div>
+              )}
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-2xl">
+                    <Users className="h-5 w-5" />
+                    Improvers
+                    <InfoTip>
+                      Requests to become an improver, and everyone who has been. Open someone to approve or reject them and
+                      to grant or revoke credentials.
+                    </InfoTip>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div className="relative flex-1">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        placeholder="Search improvers..."
+                        value={improverSearch}
+                        onChange={(e) => { setImproverSearch(e.target.value); setImproverPage(0) }}
+                        className="pl-9"
+                      />
+                    </div>
+                    <div className="w-full sm:w-[220px] space-y-2">
+                      <Label className="text-xs text-muted-foreground">Filter by status</Label>
+                      <Select
+                        value={improverStatusFilter}
+                        onValueChange={(value) => {
+                          setImproverStatusFilter(value)
+                          setImproverPage(0)
+                        }}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="All statuses" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All</SelectItem>
+                          <SelectItem value="approved">Approved</SelectItem>
+                          <SelectItem value="pending">Pending</SelectItem>
+                          <SelectItem value="rejected">Rejected</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  {filteredImprovers.length === 0 ? (
+                    <div className="text-center py-8">
+                      <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                      <h3 className="text-lg font-medium">No Improvers Found</h3>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {filteredImprovers.map((improver) => (
+                        <Card
+                          key={improver.user_id}
+                          className="cursor-pointer hover:shadow-md transition-shadow"
+                          onClick={() => openImproverModal(improver)}
+                        >
+                          <CardContent className="p-4">
+                            <div className="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
+                              <div>
+                                <p className="font-medium text-black dark:text-white">
+                                  {improver.first_name} {improver.last_name}
                                 </p>
-                                <p className="text-xs text-muted-foreground font-mono break-all">
-                                  {row.user_id}
-                                </p>
+                                <p className="text-sm text-muted-foreground">{improver.email}</p>
+                                <p className="text-xs text-muted-foreground break-all">User: {improver.user_id}</p>
                               </div>
-                              <Badge variant={row.filing_status === "completed" ? "secondary" : "outline"}>
-                                {row.filing_status.replace(/_/g, " ")}
+                              <Badge variant={improver.status === "approved" ? "default" : improver.status === "rejected" ? "destructive" : "outline"}>
+                                {formatStatusLabel(improver.status)}
                               </Badge>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-                              <div>
-                                <p className="text-xs text-muted-foreground">Earned {row.tax_year}</p>
-                                <p>{row.earned_sfluv}</p>
-                              </div>
-                              <div>
-                                <p className="text-xs text-muted-foreground">Held</p>
-                                <p>{row.escrowed_sfluv}</p>
-                              </div>
-                              <div>
-                                <p className="text-xs text-muted-foreground">Oldest hold</p>
-                                <p>
-                                  {row.oldest_escrow_at
-                                    ? new Date(row.oldest_escrow_at).toLocaleDateString()
-                                    : "\u2014"}
-                                </p>
-                              </div>
                             </div>
                           </CardContent>
                         </Card>
                       ))}
                     </div>
                   )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                  <div className="flex items-center justify-between pt-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setImproverPage((p) => Math.max(0, p - 1))}
+                      disabled={improverPage === 0}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Button>
+                    <span className="text-sm text-muted-foreground">Page {improverPage + 1}</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setImproverPage((p) => p + 1)}
+                      disabled={improvers.length < 20}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </Tabs>
+        </TabsContent>
+
+        <TabsContent value="merchants" className="space-y-6">
+          <Tabs value={sectionOf("merchants")} onValueChange={(value) => setSectionOf("merchants", value)} className="space-y-6">
+            <AdminSectionTabs
+              label="Merchant sections"
+              sections={[
+                { value: "locations", label: "Locations", badge: pendingLocations.length },
+                { value: "payouts", label: "Payouts" },
+              ]}
+            />
+            <TabsContent value="locations" className="mt-0 space-y-6">
+              <Card>
+                <CardHeader className="gap-3">
+                  <CardTitle className="flex items-center gap-2 text-2xl">
+                    <Users className="h-6 w-6" />
+                    Manage Merchants
+                  </CardTitle>
+                  <div className="flex flex-col gap-3">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        placeholder="Search merchants..."
+                        value={merchantSearch}
+                        onChange={(e) => setMerchantSearch(e.target.value)}
+                        className="pl-9"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                      <div className="text-sm text-muted-foreground">
+                        Showing {filteredMerchants.length} of {authedMapLocations.length} merchant applications
+                      </div>
+                      <div className="w-full sm:w-[220px] space-y-2">
+                        <Label className="text-xs text-muted-foreground">Filter by status</Label>
+                        <Select value={merchantStatusFilter} onValueChange={setMerchantStatusFilter}>
+                          <SelectTrigger>
+                            <SelectValue placeholder="All statuses" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all">All</SelectItem>
+                            <SelectItem value="approved">Approved</SelectItem>
+                            <SelectItem value="setup">Setup</SelectItem>
+                            <SelectItem value="pending">Pending</SelectItem>
+                            <SelectItem value="rejected">Rejected</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {filteredMerchants.length === 0 ? (
+                    <div className="text-center py-8">
+                      <Building2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                      <h3 className="text-lg font-medium">No Merchant Applications</h3>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {filteredMerchants.map((location) => (
+                        <Card
+                          key={location.id}
+                          className="cursor-pointer hover:shadow-md transition-shadow"
+                          onClick={() => openMerchantModal(location)}
+                        >
+                          <CardContent className="p-4">
+                            <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
+                              <div className="flex min-w-0 flex-1 items-start gap-4">
+                                <Avatar className="h-12 w-12">
+                                  {/* The merchant's own uploads, in the order that
+                                      identifies a listing at avatar size: the icon
+                                      is a mark chosen to be legible this small, the
+                                      photo is the fallback. image_url is not used —
+                                      it holds a Google Maps *page* link captured at
+                                      creation, so it never resolves to an image and
+                                      this avatar has always fallen through to the
+                                      placeholder. */}
+                                  <AvatarImage src={location.icon_url || location.photo_url || "/placeholder.svg"} alt={location.name} />
+                                  <AvatarFallback>
+                                    {location.name
+                                      .split(" ")
+                                      .filter(Boolean)
+                                      .slice(0, 2)
+                                      .map((n) => n[0])
+                                      .join("")}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <div className="flex-1 space-y-2">
+                                  <div>
+                                    <h4 className="font-semibold">{location.name}</h4>
+                                    <p className="text-sm text-muted-foreground">{location.type}</p>
+                                  </div>
+                                  <div className="grid gap-1 text-sm">
+                                    <div className="flex items-center gap-2">
+                                      <Mail className="h-3 w-3" />
+                                      <span className="break-all">{location.email}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <Phone className="h-3 w-3" />
+                                      <span>{location.phone}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <MapPin className="h-3 w-3" />
+                                      <span className="break-words">
+                                        {location.street}, {location.city}, {location.state}{" "}
+                                        {location.zip}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                              <Badge
+                                variant={
+                                  approvalToStatus(location) === "approved"
+                                    ? "default"
+                                    : approvalToStatus(location) === "setup"
+                                      ? "secondary"
+                                      : approvalToStatus(location) === "rejected"
+                                        ? "destructive"
+                                        : "outline"
+                                }
+                              >
+                                {formatStatusLabel(approvalToStatus(location))}
+                              </Badge>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+            <TabsContent value="payouts" className="mt-0 space-y-6">
+              <MerchantPayoutsPanel />
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         <TabsContent value="organizations" className="space-y-6">
@@ -4193,231 +4485,6 @@ export default function AdminPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="improvers" className="space-y-6">
-          {improversError && (
-            <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-              <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-              <span>{improversError}</span>
-            </div>
-          )}
-
-          <Dialog open={improverModalOpen} onOpenChange={setImproverModalOpen}>
-            <DialogContent className="w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] max-h-[90vh] overflow-y-auto sm:max-w-lg" aria-describedby={undefined}>
-              <DialogHeader>
-                <DialogTitle>Manage Improver</DialogTitle>
-              </DialogHeader>
-              {selectedImprover && (
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label>Name</Label>
-                    <Input value={`${selectedImprover.first_name} ${selectedImprover.last_name}`} disabled />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Email</Label>
-                    <Input value={selectedImprover.email} disabled />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>User ID</Label>
-                    <Input value={selectedImprover.user_id} disabled className="font-mono text-xs" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Payout Wallet</Label>
-                    <Input
-                      value={selectedImprover.primary_rewards_account || "No payout wallet set"}
-                      disabled
-                      className={selectedImprover.primary_rewards_account ? "font-mono text-xs" : ""}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Credentials</Label>
-                    {selectedImprover.active_credentials.length === 0 ? (
-                      <div className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-                        No active credentials
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap gap-2">
-                        {selectedImprover.active_credentials.map((credential) => (
-                          <Badge key={credential} variant="outline" className="gap-1 pr-1">
-                            {formatCredentialLabel(credential, credentialLabelMap)}
-                            <button
-                              type="button"
-                              aria-label={`Revoke ${formatCredentialLabel(credential, credentialLabelMap)}`}
-                              className="rounded-full p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-                              disabled={credentialActionBusy !== null}
-                              onClick={() => void setImproverCredential(credential, false)}
-                            >
-                              {credentialActionBusy === credential ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <X className="h-3 w-3" />
-                              )}
-                            </button>
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                    {/* Grant a credential directly — no improver request required. */}
-                    {(() => {
-                      const grantable = credentialTypes.filter(
-                        (ct) => !selectedImprover.active_credentials.includes(ct.value),
-                      )
-                      return (
-                        <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-                          <CredentialPicker
-                            className="flex-1"
-                            types={credentialTypes}
-                            value={improverCredentialDraft}
-                            onChange={setImproverCredentialDraft}
-                            isDisabled={(value) => selectedImprover.active_credentials.includes(value)}
-                            labelOf={(ct) => formatCredentialLabel(ct.value, credentialLabelMap)}
-                            placeholder={grantable.length === 0 ? "All credentials granted" : "Grant a credential…"}
-                            disabled={credentialActionBusy !== null || grantable.length === 0}
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="shrink-0"
-                            disabled={!improverCredentialDraft || credentialActionBusy !== null}
-                            onClick={() => void setImproverCredential(improverCredentialDraft, true)}
-                          >
-                            {credentialActionBusy === improverCredentialDraft ? (
-                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            ) : (
-                              <Plus className="mr-2 h-4 w-4" />
-                            )}
-                            Grant
-                          </Button>
-                        </div>
-                      )
-                    })()}
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Change Approval Status</Label>
-                    <Select
-                      value={improverStatusDraft}
-                      onValueChange={(value) => setImproverStatusDraft(value as Improver["status"])}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="pending">Pending</SelectItem>
-                        <SelectItem value="approved">Approved</SelectItem>
-                        <SelectItem value="rejected">Rejected</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {improverModalError && (
-                    <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-                      <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                      <span>{improverModalError}</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-end pt-2">
-                    <Button
-                      className="w-full sm:w-auto"
-                      onClick={saveImproverModal}
-                      disabled={improverModalUpdating}
-                    >
-                      {improverModalUpdating ? "Saving..." : "Save Changes"}
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </DialogContent>
-          </Dialog>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-2xl">
-                <Users className="h-5 w-5" />
-                Manage Improvers
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search improvers..."
-                    value={improverSearch}
-                    onChange={(e) => { setImproverSearch(e.target.value); setImproverPage(0) }}
-                    className="pl-9"
-                  />
-                </div>
-                <div className="w-full sm:w-[220px] space-y-2">
-                  <Label className="text-xs text-muted-foreground">Filter by status</Label>
-                  <Select value={improverStatusFilter} onValueChange={setImproverStatusFilter}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="All statuses" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All</SelectItem>
-                      <SelectItem value="approved">Approved</SelectItem>
-                      <SelectItem value="pending">Pending</SelectItem>
-                      <SelectItem value="rejected">Rejected</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              {filteredImprovers.length === 0 ? (
-                <div className="text-center py-8">
-                  <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-medium">No Improvers Found</h3>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {filteredImprovers.map((improver) => (
-                    <Card
-                      key={improver.user_id}
-                      className="cursor-pointer hover:shadow-md transition-shadow"
-                      onClick={() => openImproverModal(improver)}
-                    >
-                      <CardContent className="p-4">
-                        <div className="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
-                          <div>
-                            <p className="font-medium text-black dark:text-white">
-                              {improver.first_name} {improver.last_name}
-                            </p>
-                            <p className="text-sm text-muted-foreground">{improver.email}</p>
-                            <p className="text-xs text-muted-foreground break-all">User: {improver.user_id}</p>
-                          </div>
-                          <Badge variant={improver.status === "approved" ? "default" : improver.status === "rejected" ? "destructive" : "outline"}>
-                            {formatStatusLabel(improver.status)}
-                          </Badge>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-              <div className="flex items-center justify-between pt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setImproverPage((p) => Math.max(0, p - 1))}
-                  disabled={improverPage === 0}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  Previous
-                </Button>
-                <span className="text-sm text-muted-foreground">Page {improverPage + 1}</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setImproverPage((p) => p + 1)}
-                  disabled={improvers.length < 20}
-                >
-                  Next
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
         <TabsContent value="supervisors" className="space-y-6">
           {supervisorsError && (
             <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
@@ -4582,204 +4649,577 @@ export default function AdminPage() {
         </TabsContent>
 
         <TabsContent value="workflows" className="space-y-6">
-          {adminWorkflowsError && (
-            <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-              <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-              <span>{adminWorkflowsError}</span>
-            </div>
-          )}
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-2xl">
-                <FileCheck className="h-5 w-5" />
-                Manage Workflows
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-3">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search workflows by title or improver email..."
-                    value={adminWorkflowsSearch}
-                    onChange={(event) => {
-                      setAdminWorkflowsSearch(event.target.value)
-                      setAdminWorkflowsPage(0)
-                    }}
-                    className="pl-9"
-                  />
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="text-sm text-muted-foreground">
-                    {groupedAdminWorkflows.length} of {adminWorkflowsTotal} series
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Label htmlFor="workflow-include-archived" className="text-sm font-normal text-muted-foreground">
-                      Include archived
-                    </Label>
-                    <Switch
-                      id="workflow-include-archived"
-                      checked={adminWorkflowsIncludeArchived}
-                      onCheckedChange={(checked) => {
-                        setAdminWorkflowsIncludeArchived(Boolean(checked))
-                        setAdminWorkflowsPage(0)
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {groupedAdminWorkflows.length === 0 ? (
-                <div className="text-center py-8">
-                  <FileCheck className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-medium">No Workflows Found</h3>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {groupedAdminWorkflows.map((group) => {
-                    if (group.workflows.length === 0) return null
-                    const cardIndex = getAdminSeriesCardIndex(group)
-                    const workflow = group.workflows[cardIndex]
-                    const canShiftBackward = cardIndex > 0
-                    const canShiftForward = cardIndex < group.workflows.length - 1
-
-                    return (
-                      <Card
-                        key={`admin-series-${group.seriesId}`}
-                        className="cursor-pointer transition-shadow hover:shadow-md"
-                        onClick={() => void openAdminSeriesWorkflowDetails(group, cardIndex)}
-                      >
-                        <CardContent className="p-4 space-y-3">
-                          <div className="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
-                            <div>
-                              <p className="font-medium text-black dark:text-white">{workflow.title}</p>
-                              <p className="text-xs text-muted-foreground">
-                                Start: {new Date(workflow.start_at * 1000).toLocaleString()}
-                              </p>
-                            </div>
-                            <Badge
-                              variant={
-                                workflow.status === "approved" || workflow.status === "in_progress"
-                                  ? "default"
-                                  : workflow.status === "blocked"
-                                    ? "secondary"
-                                    : "outline"
-                              }
-                            >
-                              {formatWorkflowDisplayStatus(workflow)}
-                            </Badge>
-                          </div>
-                          {/* Finalized, but not by being finished. Shown next to
-                              the status because "Finalized" alone would read as
-                              the work having been delivered. */}
-                          {workflow.partially_completed && (
-                            <Badge variant="outline" className="w-fit border-amber-400/70 text-amber-700 dark:text-amber-400">
-                              Partially completed — window closed with steps undone
-                            </Badge>
-                          )}
-
-                          <p className="text-sm text-muted-foreground line-clamp-2">{workflow.description || "No description provided."}</p>
-                          <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                            <span>Series workflow {cardIndex + 1} of {group.workflows.length}</span>
-                            <span>Recurrence: {workflow.recurrence.replace("_", " ")}</span>
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {workflow.assigned_improver_emails.length === 0 ? (
-                              <Badge variant="outline">No assigned improvers</Badge>
-                            ) : (
-                              workflow.assigned_improver_emails.map((email) => (
-                                <Badge key={`${workflow.id}-${email}`} variant="secondary" className="max-w-full truncate">
-                                  {email}
-                                </Badge>
-                              ))
-                            )}
-                          </div>
-
-                          <div className="space-y-2 border-t border-border/60 pt-3">
-                            <div className="grid grid-cols-2 gap-2 sm:w-fit">
-                              <Button
-                                className="w-full"
-                                size="sm"
-                                variant="outline"
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  shiftAdminSeriesCardIndex(group, -1)
-                                }}
-                                disabled={!canShiftBackward}
-                                aria-label="Show previous workflow in this series"
-                              >
-                                <ChevronLeft className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                className="w-full"
-                                size="sm"
-                                variant="outline"
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  shiftAdminSeriesCardIndex(group, 1)
-                                }}
-                                disabled={!canShiftForward}
-                                aria-label="Show next workflow in this series"
-                              >
-                                <ChevronRight className="h-4 w-4" />
-                              </Button>
-                            </div>
-                            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                              <Button
-                                className="w-full sm:w-auto"
-                                size="sm"
-                                variant="outline"
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  void openAdminSeriesWorkflowDetails(group, cardIndex)
-                                }}
-                              >
-                                View Details
-                              </Button>
-                              <Button
-                                className="w-full sm:w-auto"
-                                size="sm"
-                                variant="destructive"
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  void openAdminRevokeModal(group.seriesId)
-                                }}
-                              >
-                                Revoke Improver Claim
-                              </Button>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    )
-                  })}
+          <Tabs value={sectionOf("workflows")} onValueChange={(value) => setSectionOf("workflows", value)} className="space-y-6">
+            <AdminSectionTabs
+              label="Workflow sections"
+              sections={[
+                { value: "workflows", label: "Workflows" },
+                { value: "credential-types", label: "Credential types" },
+              ]}
+            />
+            <TabsContent value="workflows" className="mt-0 space-y-6">
+              {adminWorkflowsError && (
+                <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+                  <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                  <span>{adminWorkflowsError}</span>
                 </div>
               )}
 
-              <div className="flex items-center justify-between pt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setAdminWorkflowsPage((page) => Math.max(0, page - 1))}
-                  disabled={adminWorkflowsPage === 0}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  Previous
-                </Button>
-                <span className="text-sm text-muted-foreground">Page {adminWorkflowsPage + 1}</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setAdminWorkflowsPage((page) => page + 1)}
-                  disabled={(adminWorkflowsPage + 1) * adminWorkflowsCount >= adminWorkflowsTotal}
-                >
-                  Next
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-2xl">
+                    <FileCheck className="h-5 w-5" />
+                    Manage Workflows
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-3">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        placeholder="Search workflows by title or improver email..."
+                        value={adminWorkflowsSearch}
+                        onChange={(event) => {
+                          setAdminWorkflowsSearch(event.target.value)
+                          setAdminWorkflowsPage(0)
+                        }}
+                        className="pl-9"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="text-sm text-muted-foreground">
+                        {groupedAdminWorkflows.length} of {adminWorkflowsTotal} series
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Label htmlFor="workflow-include-archived" className="text-sm font-normal text-muted-foreground">
+                          Include archived
+                        </Label>
+                        <Switch
+                          id="workflow-include-archived"
+                          checked={adminWorkflowsIncludeArchived}
+                          onCheckedChange={(checked) => {
+                            setAdminWorkflowsIncludeArchived(Boolean(checked))
+                            setAdminWorkflowsPage(0)
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {groupedAdminWorkflows.length === 0 ? (
+                    <div className="text-center py-8">
+                      <FileCheck className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                      <h3 className="text-lg font-medium">No Workflows Found</h3>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {groupedAdminWorkflows.map((group) => {
+                        if (group.workflows.length === 0) return null
+                        const cardIndex = getAdminSeriesCardIndex(group)
+                        const workflow = group.workflows[cardIndex]
+                        const canShiftBackward = cardIndex > 0
+                        const canShiftForward = cardIndex < group.workflows.length - 1
+
+                        return (
+                          <Card
+                            key={`admin-series-${group.seriesId}`}
+                            className="cursor-pointer transition-shadow hover:shadow-md"
+                            onClick={() => void openAdminSeriesWorkflowDetails(group, cardIndex)}
+                          >
+                            <CardContent className="p-4 space-y-3">
+                              <div className="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
+                                <div>
+                                  <p className="font-medium text-black dark:text-white">{workflow.title}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    Start: {new Date(workflow.start_at * 1000).toLocaleString()}
+                                  </p>
+                                </div>
+                                <Badge
+                                  variant={
+                                    workflow.status === "approved" || workflow.status === "in_progress"
+                                      ? "default"
+                                      : workflow.status === "blocked"
+                                        ? "secondary"
+                                        : "outline"
+                                  }
+                                >
+                                  {formatWorkflowDisplayStatus(workflow)}
+                                </Badge>
+                              </div>
+                              {/* Finalized, but not by being finished. Shown next to
+                                  the status because "Finalized" alone would read as
+                                  the work having been delivered. */}
+                              {workflow.partially_completed && (
+                                <Badge variant="outline" className="w-fit border-amber-400/70 text-amber-700 dark:text-amber-400">
+                                  Partially completed — window closed with steps undone
+                                </Badge>
+                              )}
+
+                              <p className="text-sm text-muted-foreground line-clamp-2">{workflow.description || "No description provided."}</p>
+                              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                                <span>Series workflow {cardIndex + 1} of {group.workflows.length}</span>
+                                <span>Recurrence: {workflow.recurrence.replace("_", " ")}</span>
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {workflow.assigned_improver_emails.length === 0 ? (
+                                  <Badge variant="outline">No assigned improvers</Badge>
+                                ) : (
+                                  workflow.assigned_improver_emails.map((email) => (
+                                    <Badge key={`${workflow.id}-${email}`} variant="secondary" className="max-w-full truncate">
+                                      {email}
+                                    </Badge>
+                                  ))
+                                )}
+                              </div>
+
+                              <div className="space-y-2 border-t border-border/60 pt-3">
+                                <div className="grid grid-cols-2 gap-2 sm:w-fit">
+                                  <Button
+                                    className="w-full"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      shiftAdminSeriesCardIndex(group, -1)
+                                    }}
+                                    disabled={!canShiftBackward}
+                                    aria-label="Show previous workflow in this series"
+                                  >
+                                    <ChevronLeft className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    className="w-full"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      shiftAdminSeriesCardIndex(group, 1)
+                                    }}
+                                    disabled={!canShiftForward}
+                                    aria-label="Show next workflow in this series"
+                                  >
+                                    <ChevronRight className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                                  <Button
+                                    className="w-full sm:w-auto"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      void openAdminSeriesWorkflowDetails(group, cardIndex)
+                                    }}
+                                  >
+                                    View Details
+                                  </Button>
+                                  <Button
+                                    className="w-full sm:w-auto"
+                                    size="sm"
+                                    variant="destructive"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      void openAdminRevokeModal(group.seriesId)
+                                    }}
+                                  >
+                                    Revoke Improver Claim
+                                  </Button>
+                                </div>
+                              </div>
+                            </CardContent>
+                          </Card>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAdminWorkflowsPage((page) => Math.max(0, page - 1))}
+                      disabled={adminWorkflowsPage === 0}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Button>
+                    <span className="text-sm text-muted-foreground">Page {adminWorkflowsPage + 1}</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAdminWorkflowsPage((page) => page + 1)}
+                      disabled={(adminWorkflowsPage + 1) * adminWorkflowsCount >= adminWorkflowsTotal}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+            <TabsContent value="credential-types" className="mt-0 space-y-6">
+              {credentialTypesError && (
+                <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+                  <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                  <span>{credentialTypesError}</span>
+                </div>
+              )}
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-2xl">
+                    <FileCheck className="h-5 w-5" />
+                    Credential Types
+                    <InfoTip>Define the credential types that issuers can grant to users.</InfoTip>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <form onSubmit={createCredentialType} className="space-y-3">
+                    <p className="text-sm font-medium">Add New Credential Type</p>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="cred-value" className="text-xs">Value (slug)</Label>
+                        <Input
+                          id="cred-value"
+                          value={newCredentialValue}
+                          onChange={(e) => setNewCredentialValue(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
+                          placeholder="e.g. dpw_certified"
+                          className="font-mono text-sm"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="cred-label" className="text-xs">Display Label</Label>
+                        <Input
+                          id="cred-label"
+                          value={newCredentialLabel}
+                          onChange={(e) => setNewCredentialLabel(e.target.value)}
+                          placeholder="e.g. DPW Certified"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="cred-visibility" className="text-xs">Visibility</Label>
+                        <Select
+                          value={newCredentialVisibility}
+                          onValueChange={(value) => setNewCredentialVisibility(normalizeCredentialVisibility(value))}
+                        >
+                          <SelectTrigger id="cred-visibility">
+                            <SelectValue placeholder="Select visibility" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {credentialVisibilityOptions.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="cred-parent" className="text-xs">List under (optional)</Label>
+                        <Select
+                          value={newCredentialParent || "__top"}
+                          onValueChange={(value) => setNewCredentialParent(value === "__top" ? "" : value)}
+                        >
+                          <SelectTrigger id="cred-parent">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__top">Nothing (top level)</SelectItem>
+                            {credentialTypes.map((ct) => (
+                              <SelectItem key={ct.value} value={ct.value}>
+                                {ct.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {credentialVisibilityOptions.find((option) => option.value === newCredentialVisibility)?.description}
+                    </p>
+                    <p className="text-xs text-muted-foreground">Note: Deleting a credential type does not revoke existing grants.</p>
+                    <div className="flex justify-end pt-3">
+                      <Button className="w-full sm:w-auto" type="submit" disabled={credentialTypeSaving || !newCredentialValue || !newCredentialLabel}>
+                        {credentialTypeSaving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Adding...</> : <><Plus className="mr-2 h-4 w-4" />Add Type</>}
+                      </Button>
+                    </div>
+                  </form>
+
+                  <div className="space-y-4 border-t pt-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                      <div className="relative flex-1">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          placeholder="Search by credential title or slug..."
+                          value={credentialTypeSearch}
+                          onChange={(event) => {
+                            setCredentialTypeSearch(event.target.value)
+                            setCredentialTypePage(0)
+                          }}
+                          className="pl-9"
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground sm:text-right">
+                        {filteredCredentialTypes.length} credential{filteredCredentialTypes.length === 1 ? "" : "s"} found
+                      </p>
+                    </div>
+
+                    {filteredCredentialTypes.length === 0 ? (
+                      <p className="text-sm text-muted-foreground py-4 text-center">No credential types match your search.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {paginatedCredentialTypes.map((credentialType) => {
+                          const badgePreview = buildCredentialBadgeDataUrl(credentialType)
+                          return (
+                            <Card
+                              key={credentialType.value}
+                              className={cn(
+                                "cursor-pointer transition-shadow hover:shadow-md",
+                                selectedCredentialType?.value === credentialType.value && "ring-2 ring-primary",
+                              )}
+                              onClick={() => openCredentialTypeModal(credentialType)}
+                            >
+                              <CardContent className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-md border bg-secondary/40">
+                                    {badgePreview ? (
+                                      <img
+                                        src={badgePreview}
+                                        alt={`${credentialType.label} badge`}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                                        <FileCheck className="h-4 w-4" />
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="font-medium text-sm truncate">{credentialType.label}</p>
+                                    <p className="font-mono text-xs text-muted-foreground truncate">{credentialType.value}</p>
+                                    {credentialType.parent_value && (
+                                      <p className="text-xs text-muted-foreground truncate">
+                                        Listed under {formatCredentialLabel(credentialType.parent_value, credentialLabelMap)}
+                                      </p>
+                                    )}
+                                    <Badge
+                                      variant="outline"
+                                      className={cn(
+                                        "mt-2 capitalize text-[10px] leading-none",
+                                        getCredentialVisibilityBadgeClassName(credentialType.visibility),
+                                      )}
+                                    >
+                                      {getCredentialVisibilityLabel(credentialType.visibility)}
+                                    </Badge>
+                                  </div>
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="w-full text-red-600 border-red-300 hover:bg-red-50 sm:w-auto"
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    void deleteCredentialType(credentialType)
+                                  }}
+                                >
+                                  <X className="h-4 w-4" />
+                                  Delete
+                                </Button>
+                              </CardContent>
+                            </Card>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCredentialTypePage((page) => Math.max(0, page - 1))}
+                        disabled={credentialTypePage === 0}
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                        Previous
+                      </Button>
+                      <span className="text-sm text-muted-foreground">
+                        Page {Math.min(credentialTypePage + 1, credentialTypesTotalPages)} of {credentialTypesTotalPages}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCredentialTypePage((page) => page + 1)}
+                        disabled={credentialTypePage >= credentialTypesTotalPages - 1 || filteredCredentialTypes.length === 0}
+                      >
+                        Next
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Dialog
+                open={credentialTypeModalOpen}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setCredentialTypeModalOpen(true)
+                    return
+                  }
+                  closeCredentialTypeModal()
+                }}
+              >
+                <DialogContent className="w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] max-h-[90vh] overflow-y-auto sm:max-w-lg" aria-describedby={undefined}>
+                  <DialogHeader>
+                    <DialogTitle>Credential Type Details</DialogTitle>
+                  </DialogHeader>
+
+                  {selectedCredentialType && (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="credential-type-title">Credential Title</Label>
+                        <Input
+                          id="credential-type-title"
+                          value={credentialTypeDraftLabel}
+                          onChange={(event) => setCredentialTypeDraftLabel(event.target.value)}
+                          placeholder="Credential title"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="credential-type-slug">Credential Slug</Label>
+                        <div className="flex gap-2">
+                          <Input
+                            id="credential-type-slug"
+                            value={selectedCredentialType.value}
+                            readOnly
+                            className="font-mono text-sm"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={copyCredentialSlug}
+                            className="shrink-0"
+                          >
+                            <Copy className="mr-2 h-4 w-4" />
+                            Copy
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="credential-type-visibility">Visibility</Label>
+                        <Select
+                          value={credentialTypeDraftVisibility}
+                          onValueChange={(value) => setCredentialTypeDraftVisibility(normalizeCredentialVisibility(value))}
+                        >
+                          <SelectTrigger id="credential-type-visibility">
+                            <SelectValue placeholder="Select visibility" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {credentialVisibilityOptions.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          {credentialVisibilityOptions.find((option) => option.value === credentialTypeDraftVisibility)?.description}
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="credential-type-parent">List under (optional)</Label>
+                        <Select
+                          value={credentialTypeDraftParent || "__top"}
+                          onValueChange={(value) => setCredentialTypeDraftParent(value === "__top" ? "" : value)}
+                        >
+                          <SelectTrigger id="credential-type-parent">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__top">Nothing (top level)</SelectItem>
+                            {(() => {
+                              // Not itself, and not anything already listed under it (that would make a loop).
+                              const below = selectedCredentialType ? credentialDescendants(credentialTypes, selectedCredentialType.value) : new Set<string>()
+                              return credentialTypes
+                                .filter((ct) => ct.value !== selectedCredentialType?.value && !below.has(ct.value))
+                                .map((ct) => (
+                                  <SelectItem key={ct.value} value={ct.value}>
+                                    {ct.label}
+                                  </SelectItem>
+                                ))
+                            })()}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          When granting, this credential appears in a submenu under the one chosen here. It only groups them in the menu: holding one
+                          does not give the other.
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Badge Image</Label>
+                        <div className="flex items-center gap-3">
+                          <div className="h-20 w-20 overflow-hidden rounded-md border bg-secondary/40">
+                            {credentialTypeDraftBadgePreview ? (
+                              <img
+                                src={credentialTypeDraftBadgePreview}
+                                alt={`${selectedCredentialType.label} badge`}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground text-center px-2">
+                                No badge
+                              </div>
+                            )}
+                          </div>
+                          <div className="space-y-2">
+                            <Input type="file" accept="image/*" onChange={uploadCredentialBadge} />
+                            <p className="text-xs text-muted-foreground">PNG, JPG, GIF, and WebP up to {maxCredentialBadgeUploadLabel}.</p>
+                            {credentialTypeDraftBadgePreview && (
+                              <Button type="button" variant="outline" size="sm" onClick={clearCredentialBadge}>
+                                Remove Badge
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {credentialTypeModalError && (
+                        <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+                          <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                          <span>{credentialTypeModalError}</span>
+                        </div>
+                      )}
+
+                      <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="w-full text-red-600 border-red-300 hover:bg-red-50 sm:w-auto"
+                          disabled={credentialTypeModalSaving}
+                          onClick={() => void deleteCredentialType(selectedCredentialType)}
+                        >
+                          <X className="mr-2 h-4 w-4" />
+                          Delete Type
+                        </Button>
+                        <Button
+                          type="button"
+                          className="w-full sm:w-auto"
+                          onClick={saveCredentialTypeModal}
+                          disabled={credentialTypeModalSaving || !credentialTypeDraftLabel.trim()}
+                        >
+                          {credentialTypeModalSaving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : "Save Changes"}
+                        </Button>
+                      </DialogFooter>
+                    </div>
+                  )}
+                </DialogContent>
+              </Dialog>
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         <TabsContent value="issuers" className="space-y-6">
@@ -4836,7 +5276,7 @@ export default function AdminPage() {
                     {credentialTypes.length === 0 ? (
                       <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                         No credential types defined.
-                        <InfoTip>Add types in the Credential Types tab.</InfoTip>
+                        <InfoTip>Add types under Workflows → Credential types.</InfoTip>
                       </p>
                     ) : (
                       <>
@@ -4985,369 +5425,6 @@ export default function AdminPage() {
               </div>
             </CardContent>
           </Card>
-        </TabsContent>
-
-        <TabsContent value="credential-types" className="space-y-6">
-          {credentialTypesError && (
-            <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-              <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-              <span>{credentialTypesError}</span>
-            </div>
-          )}
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-2xl">
-                <FileCheck className="h-5 w-5" />
-                Credential Types
-                <InfoTip>Define the credential types that issuers can grant to users.</InfoTip>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <form onSubmit={createCredentialType} className="space-y-3">
-                <p className="text-sm font-medium">Add New Credential Type</p>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="cred-value" className="text-xs">Value (slug)</Label>
-                    <Input
-                      id="cred-value"
-                      value={newCredentialValue}
-                      onChange={(e) => setNewCredentialValue(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
-                      placeholder="e.g. dpw_certified"
-                      className="font-mono text-sm"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="cred-label" className="text-xs">Display Label</Label>
-                    <Input
-                      id="cred-label"
-                      value={newCredentialLabel}
-                      onChange={(e) => setNewCredentialLabel(e.target.value)}
-                      placeholder="e.g. DPW Certified"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="cred-visibility" className="text-xs">Visibility</Label>
-                    <Select
-                      value={newCredentialVisibility}
-                      onValueChange={(value) => setNewCredentialVisibility(normalizeCredentialVisibility(value))}
-                    >
-                      <SelectTrigger id="cred-visibility">
-                        <SelectValue placeholder="Select visibility" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {credentialVisibilityOptions.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="cred-parent" className="text-xs">List under (optional)</Label>
-                    <Select
-                      value={newCredentialParent || "__top"}
-                      onValueChange={(value) => setNewCredentialParent(value === "__top" ? "" : value)}
-                    >
-                      <SelectTrigger id="cred-parent">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__top">Nothing (top level)</SelectItem>
-                        {credentialTypes.map((ct) => (
-                          <SelectItem key={ct.value} value={ct.value}>
-                            {ct.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {credentialVisibilityOptions.find((option) => option.value === newCredentialVisibility)?.description}
-                </p>
-                <p className="text-xs text-muted-foreground">Note: Deleting a credential type does not revoke existing grants.</p>
-                <div className="flex justify-end pt-3">
-                  <Button className="w-full sm:w-auto" type="submit" disabled={credentialTypeSaving || !newCredentialValue || !newCredentialLabel}>
-                    {credentialTypeSaving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Adding...</> : <><Plus className="mr-2 h-4 w-4" />Add Type</>}
-                  </Button>
-                </div>
-              </form>
-
-              <div className="space-y-4 border-t pt-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                  <div className="relative flex-1">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      placeholder="Search by credential title or slug..."
-                      value={credentialTypeSearch}
-                      onChange={(event) => {
-                        setCredentialTypeSearch(event.target.value)
-                        setCredentialTypePage(0)
-                      }}
-                      className="pl-9"
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground sm:text-right">
-                    {filteredCredentialTypes.length} credential{filteredCredentialTypes.length === 1 ? "" : "s"} found
-                  </p>
-                </div>
-
-                {filteredCredentialTypes.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-4 text-center">No credential types match your search.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {paginatedCredentialTypes.map((credentialType) => {
-                      const badgePreview = buildCredentialBadgeDataUrl(credentialType)
-                      return (
-                        <Card
-                          key={credentialType.value}
-                          className={cn(
-                            "cursor-pointer transition-shadow hover:shadow-md",
-                            selectedCredentialType?.value === credentialType.value && "ring-2 ring-primary",
-                          )}
-                          onClick={() => openCredentialTypeModal(credentialType)}
-                        >
-                          <CardContent className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-md border bg-secondary/40">
-                                {badgePreview ? (
-                                  <img
-                                    src={badgePreview}
-                                    alt={`${credentialType.label} badge`}
-                                    className="h-full w-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                                    <FileCheck className="h-4 w-4" />
-                                  </div>
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="font-medium text-sm truncate">{credentialType.label}</p>
-                                <p className="font-mono text-xs text-muted-foreground truncate">{credentialType.value}</p>
-                                {credentialType.parent_value && (
-                                  <p className="text-xs text-muted-foreground truncate">
-                                    Listed under {formatCredentialLabel(credentialType.parent_value, credentialLabelMap)}
-                                  </p>
-                                )}
-                                <Badge
-                                  variant="outline"
-                                  className={cn(
-                                    "mt-2 capitalize text-[10px] leading-none",
-                                    getCredentialVisibilityBadgeClassName(credentialType.visibility),
-                                  )}
-                                >
-                                  {getCredentialVisibilityLabel(credentialType.visibility)}
-                                </Badge>
-                              </div>
-                            </div>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="w-full text-red-600 border-red-300 hover:bg-red-50 sm:w-auto"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                void deleteCredentialType(credentialType)
-                              }}
-                            >
-                              <X className="h-4 w-4" />
-                              Delete
-                            </Button>
-                          </CardContent>
-                        </Card>
-                      )
-                    })}
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between pt-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCredentialTypePage((page) => Math.max(0, page - 1))}
-                    disabled={credentialTypePage === 0}
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                    Previous
-                  </Button>
-                  <span className="text-sm text-muted-foreground">
-                    Page {Math.min(credentialTypePage + 1, credentialTypesTotalPages)} of {credentialTypesTotalPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCredentialTypePage((page) => page + 1)}
-                    disabled={credentialTypePage >= credentialTypesTotalPages - 1 || filteredCredentialTypes.length === 0}
-                  >
-                    Next
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Dialog
-            open={credentialTypeModalOpen}
-            onOpenChange={(open) => {
-              if (open) {
-                setCredentialTypeModalOpen(true)
-                return
-              }
-              closeCredentialTypeModal()
-            }}
-          >
-            <DialogContent className="w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] max-h-[90vh] overflow-y-auto sm:max-w-lg" aria-describedby={undefined}>
-              <DialogHeader>
-                <DialogTitle>Credential Type Details</DialogTitle>
-              </DialogHeader>
-
-              {selectedCredentialType && (
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="credential-type-title">Credential Title</Label>
-                    <Input
-                      id="credential-type-title"
-                      value={credentialTypeDraftLabel}
-                      onChange={(event) => setCredentialTypeDraftLabel(event.target.value)}
-                      placeholder="Credential title"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="credential-type-slug">Credential Slug</Label>
-                    <div className="flex gap-2">
-                      <Input
-                        id="credential-type-slug"
-                        value={selectedCredentialType.value}
-                        readOnly
-                        className="font-mono text-sm"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={copyCredentialSlug}
-                        className="shrink-0"
-                      >
-                        <Copy className="mr-2 h-4 w-4" />
-                        Copy
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="credential-type-visibility">Visibility</Label>
-                    <Select
-                      value={credentialTypeDraftVisibility}
-                      onValueChange={(value) => setCredentialTypeDraftVisibility(normalizeCredentialVisibility(value))}
-                    >
-                      <SelectTrigger id="credential-type-visibility">
-                        <SelectValue placeholder="Select visibility" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {credentialVisibilityOptions.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">
-                      {credentialVisibilityOptions.find((option) => option.value === credentialTypeDraftVisibility)?.description}
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="credential-type-parent">List under (optional)</Label>
-                    <Select
-                      value={credentialTypeDraftParent || "__top"}
-                      onValueChange={(value) => setCredentialTypeDraftParent(value === "__top" ? "" : value)}
-                    >
-                      <SelectTrigger id="credential-type-parent">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__top">Nothing (top level)</SelectItem>
-                        {(() => {
-                          // Not itself, and not anything already listed under it (that would make a loop).
-                          const below = selectedCredentialType ? credentialDescendants(credentialTypes, selectedCredentialType.value) : new Set<string>()
-                          return credentialTypes
-                            .filter((ct) => ct.value !== selectedCredentialType?.value && !below.has(ct.value))
-                            .map((ct) => (
-                              <SelectItem key={ct.value} value={ct.value}>
-                                {ct.label}
-                              </SelectItem>
-                            ))
-                        })()}
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">
-                      When granting, this credential appears in a submenu under the one chosen here. It only groups them in the menu: holding one
-                      does not give the other.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Badge Image</Label>
-                    <div className="flex items-center gap-3">
-                      <div className="h-20 w-20 overflow-hidden rounded-md border bg-secondary/40">
-                        {credentialTypeDraftBadgePreview ? (
-                          <img
-                            src={credentialTypeDraftBadgePreview}
-                            alt={`${selectedCredentialType.label} badge`}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground text-center px-2">
-                            No badge
-                          </div>
-                        )}
-                      </div>
-                      <div className="space-y-2">
-                        <Input type="file" accept="image/*" onChange={uploadCredentialBadge} />
-                        <p className="text-xs text-muted-foreground">PNG, JPG, GIF, and WebP up to {maxCredentialBadgeUploadLabel}.</p>
-                        {credentialTypeDraftBadgePreview && (
-                          <Button type="button" variant="outline" size="sm" onClick={clearCredentialBadge}>
-                            Remove Badge
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {credentialTypeModalError && (
-                    <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-                      <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                      <span>{credentialTypeModalError}</span>
-                    </div>
-                  )}
-
-                  <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full text-red-600 border-red-300 hover:bg-red-50 sm:w-auto"
-                      disabled={credentialTypeModalSaving}
-                      onClick={() => void deleteCredentialType(selectedCredentialType)}
-                    >
-                      <X className="mr-2 h-4 w-4" />
-                      Delete Type
-                    </Button>
-                    <Button
-                      type="button"
-                      className="w-full sm:w-auto"
-                      onClick={saveCredentialTypeModal}
-                      disabled={credentialTypeModalSaving || !credentialTypeDraftLabel.trim()}
-                    >
-                      {credentialTypeModalSaving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : "Save Changes"}
-                    </Button>
-                  </DialogFooter>
-                </div>
-              )}
-            </DialogContent>
-          </Dialog>
         </TabsContent>
 
         <TabsContent value="events" className="space-y-6">

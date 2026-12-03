@@ -7,6 +7,8 @@ export interface SiteCapabilities {
   past_events: boolean
   live_events: boolean
   resources: boolean
+  /** The partner logos on sfluv.org; admins only. */
+  partners?: boolean
 }
 
 /** One video in the Resources page's How to section. `video_id` is read from `video_url` by the server. */

@@ -18,8 +18,9 @@ import { PastEventsEditor } from "./past-events-editor"
 import { LiveEventsEditor } from "./live-events-editor"
 import { ResourcesEditor } from "./resources-editor"
 import { NoticeProvider } from "./notice"
+import { PartnersPanel } from "@/components/admin/partners-panel"
 
-type Section = "banner" | "financials" | "forms" | "live_events" | "past_events" | "resources"
+type Section = "banner" | "financials" | "forms" | "live_events" | "past_events" | "resources" | "partners"
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "banner", label: "Banner items" },
@@ -28,6 +29,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: "live_events", label: "Live events" },
   { id: "past_events", label: "Past events" },
   { id: "resources", label: "Resources & how-to" },
+  { id: "partners", label: "Partners" },
 ]
 
 /**
@@ -62,8 +64,17 @@ function WebsitePanelInner() {
 
   const allowed = useMemo(() => SECTIONS.filter((s) => caps?.[s.id]), [caps])
 
+  // A link can open a section directly (?section=partners, say); otherwise the
+  // first one the person may use.
   useEffect(() => {
-    if (!section && allowed.length > 0) setSection(allowed[0].id)
+    if (section || allowed.length === 0) return
+    let wanted: string | null = null
+    try {
+      wanted = new URLSearchParams(window.location.search).get("section")
+    } catch {
+      wanted = null
+    }
+    setSection(allowed.find((s) => s.id === wanted)?.id ?? allowed[0].id)
   }, [allowed, section])
 
   const loadActivity = useCallback(async () => {
@@ -143,6 +154,11 @@ function WebsitePanelInner() {
         {caps.resources && (
           <TabsContent value="resources" className="mt-0">
             <ResourcesEditor />
+          </TabsContent>
+        )}
+        {caps.partners && (
+          <TabsContent value="partners" className="mt-0">
+            <PartnersPanel />
           </TabsContent>
         )}
 

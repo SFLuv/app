@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
   Activity,
   BarChart3,
@@ -270,7 +270,12 @@ function MetricTile({
   )
 }
 
-export function AdminAnalyticsPanel() {
+/**
+ * The admin analytics dashboard. `afterSummary` is shown under the circulating
+ * supply (the Admin Panel puts escrow there), and still shows when the
+ * analytics themselves can't load.
+ */
+export function AdminAnalyticsPanel({ afterSummary }: { afterSummary?: ReactNode } = {}) {
   const { authFetch, status, user } = useApp()
   const chainConfig = useChainConfig()
   const [analytics, setAnalytics] = useState<AdminAnalyticsResponse | null>(null)
@@ -319,26 +324,32 @@ export function AdminAnalyticsPanel() {
 
   if (loading && !analytics) {
     return (
-      <Card>
-        <CardContent className="flex min-h-[280px] items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        </CardContent>
-      </Card>
+      <div className="space-y-6">
+        <Card>
+          <CardContent className="flex min-h-[280px] items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </CardContent>
+        </Card>
+        {afterSummary}
+      </div>
     )
   }
 
   if (error) {
     return (
-      <Card className="border-red-200 bg-red-50">
-        <CardHeader className="pb-card">
-          <CardTitle className="text-red-700">Analytics unavailable</CardTitle>
-          <CardDescription className="text-red-600">{error}</CardDescription>
-        </CardHeader>
-      </Card>
+      <div className="space-y-6">
+        <Card className="border-red-200 bg-red-50">
+          <CardHeader className="pb-card">
+            <CardTitle className="text-red-700">Analytics unavailable</CardTitle>
+            <CardDescription className="text-red-600">{error}</CardDescription>
+          </CardHeader>
+        </Card>
+        {afterSummary}
+      </div>
     )
   }
 
-  if (!analytics || !selectedPeriod) return null
+  if (!analytics || !selectedPeriod) return afterSummary ? <div className="space-y-6">{afterSummary}</div> : null
 
   const sortedMetrics = orderedMetricKeys
     .map((key) => selectedPeriod.metrics.find((metric) => metric.metric_key === key))
@@ -385,6 +396,8 @@ export function AdminAnalyticsPanel() {
           <div className="text-4xl font-semibold tracking-normal">{formatToken(analytics.summary.current_circulating_sfluv_wei, chainConfig.tokenDecimals, chainConfig.tokenSymbol)}</div>
         </CardContent>
       </Card>
+
+      {afterSummary}
 
       <Card>
         <CardHeader>
