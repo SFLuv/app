@@ -53,6 +53,7 @@ func (s *Service) RegisterRoutes(r chi.Router) {
 	s.core.registerExtraTools(mcpServer)
 	s.core.registerAdminDataTools(mcpServer)
 	s.core.registerSentryTools(mcpServer)
+	s.core.registerGroupChatTools(mcpServer)
 	streamable := server.NewStreamableHTTPServer(mcpServer)
 	s.oauth.registerRoutes(r, streamable)
 }
