@@ -78,6 +78,8 @@ export interface LibrarySurvey {
   questions: EventSurveyQuestion[]
   bonus_sfluv: number
   archived: boolean
+  /** A bonus raise an affiliate asked for, waiting on an admin. */
+  pending_bonus_sfluv?: number | null
   created_at: number
   updated_at: number
   event_count: number

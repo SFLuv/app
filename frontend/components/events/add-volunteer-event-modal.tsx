@@ -61,6 +61,12 @@ export interface VolunteerEventDraft {
    * sent when the waiver picker is shown; omitted leaves them unchanged.
    */
   waiver_form_ids?: string[]
+  /**
+   * The library survey to attach on an edit ("" removes it). Omitted leaves it
+   * unchanged. On an affiliate's approved event it waits for approval with the
+   * rest of the edit.
+   */
+  survey_id?: string
 }
 
 /** A waiver that can be attached: open on the public Forms & waivers page. */
@@ -594,7 +600,12 @@ export function AddVolunteerEventModal({
        * being refused.
        */
       try {
-        const eventId = await createEvent({ ...draft, photo_ids: collectPhotoIds() })
+        const surveyChanged = Boolean(surveysScope) && surveyId !== initialSurveyId
+        const eventId = await createEvent({
+          ...draft,
+          photo_ids: collectPhotoIds(),
+          ...(editEvent && surveyChanged ? { survey_id: surveyId } : {}),
+        })
         if (!eventId) {
           setError("Could not submit the event. Please try again.")
           return
@@ -602,7 +613,7 @@ export function AddVolunteerEventModal({
         // The survey is attached after the event exists. The event is saved
         // either way, so a failure here is reported, not retried by resubmitting
         // (which would create the event twice).
-        if (surveysScope && surveyId !== initialSurveyId) {
+        if (!editEvent && surveyChanged) {
           try {
             const res = await authFetch(`${surveysScope}/volunteer-events/${encodeURIComponent(eventId)}/survey`, {
               method: "PUT",

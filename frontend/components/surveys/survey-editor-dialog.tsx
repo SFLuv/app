@@ -134,8 +134,9 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
         setError(text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "Couldn't save the survey.")
         return
       }
-      const body = (await res.json()) as { survey: LibrarySurvey }
+      const body = (await res.json()) as { survey: LibrarySurvey; notice?: string }
       onSaved(body.survey)
+      if (body.notice) window.alert(body.notice)
       onOpenChange(false)
     } catch {
       setError("Couldn't save the survey.")

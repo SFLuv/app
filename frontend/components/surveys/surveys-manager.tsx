@@ -80,6 +80,26 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
     }
   }
 
+  const reviewBonus = async (approve: boolean) => {
+    if (!openSurvey) return
+    setError("")
+    try {
+      const res = await authFetch(`${surveysBase}/${openSurvey.id}/bonus-review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approve }),
+      })
+      if (!res.ok) {
+        setError((await res.text()).trim() || "Couldn't review the bonus raise.")
+        return
+      }
+      await load()
+      await open(openSurvey)
+    } catch {
+      setError("Couldn't review the bonus raise.")
+    }
+  }
+
   const editor = (
     <SurveyEditorDialog
       open={editorOpen}
@@ -129,6 +149,25 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {error && <p className="text-sm text-[#b42318] dark:text-[#ffb4a8]">{error}</p>}
+          {openSurvey.pending_bonus_sfluv != null && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-900/20">
+              <span>
+                Bonus raise requested: {openSurvey.bonus_sfluv} → {openSurvey.pending_bonus_sfluv} SFLUV per person.
+                {isAdmin ? " Approving reserves the increase from the faucet." : " Waiting for an SFLuv admin."}
+              </span>
+              {isAdmin && (
+                <span className="flex gap-2">
+                  <Button size="sm" onClick={() => void reviewBonus(true)}>
+                    Approve
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void reviewBonus(false)}>
+                    Reject
+                  </Button>
+                </span>
+              )}
+            </div>
+          )}
           <div className="space-y-2">
             <p className="text-sm font-semibold">On {events.length} event{events.length === 1 ? "" : "s"}</p>
             {events.length === 0 ? (
@@ -218,6 +257,7 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
               <div className="flex flex-wrap gap-1">
                 {isAdmin && <Badge variant="outline">{s.organization_name || (s.organization_id ? "Affiliate" : "SFLuv")}</Badge>}
                 {s.bonus_sfluv > 0 && <Badge variant="secondary">+{s.bonus_sfluv} SFLUV</Badge>}
+                {s.pending_bonus_sfluv != null && <Badge variant="destructive">Bonus raise to +{s.pending_bonus_sfluv} pending</Badge>}
                 {s.archived && <Badge variant="outline">Archived</Badge>}
               </div>
             </button>
