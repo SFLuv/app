@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"errors"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,25 +13,36 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// group_chat_messages lets an admin read the in-app GROUP chats they are
-// themselves a current member of (the main use: scanning the SFLuv Dev chat for
-// new dev requirements). It is deliberately narrower than "admin can read any
-// chat":
-//   - groups only; one-to-one conversations are never readable here
-//   - only groups the calling admin belongs to right now (left_at IS NULL), so
-//     the tool shows nothing the admin could not already read in the app
+// group_chat_messages lets an admin read a FIXED set of in-app group chats,
+// chosen by the MCP_READABLE_GROUP_CHAT_IDS environment variable (a comma-
+// separated list of conversation ids, e.g. "42" for the SFLuv Dev chat). What
+// is readable is decided by server config, not by who is calling or who is in
+// the chat:
+//   - only the listed ids, and only if they are group chats; one-to-one chats
+//     are never readable even if their id is listed
+//   - unset or empty means nothing is readable
 //   - deleted messages come back as tombstones with no body
 //   - attachments are described by kind and file name only, never their bytes
 
-type callerDIDKey struct{}
+const readableGroupChatsEnv = "MCP_READABLE_GROUP_CHAT_IDS"
 
-func withCallerDID(ctx context.Context, did string) context.Context {
-	return context.WithValue(ctx, callerDIDKey{}, did)
-}
-
-func callerDID(ctx context.Context) string {
-	did, _ := ctx.Value(callerDIDKey{}).(string)
-	return did
+// readableGroupChatIDs parses the allowlist. Anything that is not a positive
+// integer is skipped rather than failing startup, and reported back in the
+// tool's output so a typo is visible.
+func readableGroupChatIDs() (ids []int64, invalid []string) {
+	for _, part := range strings.Split(os.Getenv(readableGroupChatsEnv), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || id <= 0 {
+			invalid = append(invalid, part)
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids, invalid
 }
 
 type groupChatSummary struct {
@@ -60,9 +73,9 @@ type groupChatMessage struct {
 
 func (a *reportCore) registerGroupChatTools(s *server.MCPServer) {
 	a.addTool(s, mcp.NewTool("group_chat_messages",
-		mcp.WithDescription("Read the in-app group chats YOU (the signed-in admin) are currently a member of, e.g. the SFLuv Dev chat where dev requests are posted. Call with no group to list your groups. Call with group (an id, or part of the title) to get its messages oldest-first. Use since (RFC3339 time) to get only new messages, or after_id to continue from the last message id you saw. One-to-one chats are never readable here; deleted messages have no body; attachments show kind and file name only."),
+		mcp.WithDescription("Read the in-app group chats this server is configured to expose (MCP_READABLE_GROUP_CHAT_IDS), e.g. the SFLuv Dev chat where dev requests are posted. Call with no group to list the readable groups. Call with group (an id, or part of the title) to get its messages oldest-first. Use since (RFC3339 time) to get only new messages, or after_id to continue from the last message id you saw. One-to-one chats are never readable here; deleted messages have no body; attachments show kind and file name only."),
 		mcp.WithReadOnlyHintAnnotation(true),
-		mcp.WithString("group", mcp.Description("Group id, or a case-insensitive part of its title. Omit to list your groups.")),
+		mcp.WithString("group", mcp.Description("Group id, or a case-insensitive part of its title. Omit to list the readable groups.")),
 		mcp.WithString("since", mcp.Description("Only messages created at or after this RFC3339 time.")),
 		mcp.WithNumber("after_id", mcp.Description("Only messages with an id greater than this.")),
 		mcp.WithNumber("count", mcp.Description("Messages to return, newest window if more match, capped at 500. Defaults to 100.")),
@@ -70,9 +83,9 @@ func (a *reportCore) registerGroupChatTools(s *server.MCPServer) {
 }
 
 func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallToolRequest) (any, error) {
-	caller := callerDID(ctx)
-	if caller == "" {
-		return nil, errors.New("could not tell which admin is calling")
+	allowed, invalid := readableGroupChatIDs()
+	if len(allowed) == 0 {
+		return nil, errors.New("no group chats are readable: set " + readableGroupChatsEnv + " to a comma-separated list of conversation ids")
 	}
 	group := strings.TrimSpace(request.GetString("group", ""))
 	var since *time.Time
@@ -91,8 +104,8 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 	messages := []groupChatMessage{}
 	var chosen *groupChatSummary
 	err := withReadOnlyTx(ctx, a.appDB, func(tx pgx.Tx) error {
-		// Membership is the gate for everything below: only groups the caller
-		// is in right now, matched by exact id or by title.
+		// The allowlist is the gate for everything below: only listed ids, and
+		// only if they are live group chats, matched by exact id or by title.
 		rows, err := tx.Query(ctx, `
 			SELECT
 				c.id,
@@ -102,12 +115,10 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 				(SELECT COUNT(*)::int FROM messages x WHERE x.conversation_id = c.id),
 				c.last_message_at
 			FROM conversations c
-			JOIN conversation_members m
-				ON m.conversation_id = c.id AND m.user_id = $1 AND m.left_at IS NULL
-			WHERE c.kind = 'group' AND c.deleted_at IS NULL
+			WHERE c.id = ANY($1) AND c.kind = 'group' AND c.deleted_at IS NULL
 				AND ($2 = '' OR c.id::text = $2 OR c.title ILIKE '%' || $2 || '%')
 			ORDER BY c.last_message_at DESC;
-		`, caller, group)
+		`, allowed, group)
 		if err != nil {
 			return err
 		}
@@ -210,15 +221,18 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 	out := map[string]any{
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 	}
+	if len(invalid) > 0 {
+		out["ignored_config_entries"] = invalid
+	}
 	switch {
 	case group == "":
 		out["groups"] = groups
-		out["note"] = "Group chats you are currently a member of. Pass one's id or title as group to read it."
+		out["note"] = "The group chats this server is configured to expose. Pass one's id or title as group to read it."
 	case chosen == nil && len(groups) == 0:
-		return nil, errors.New("no group you are a member of matches " + group)
+		return nil, errors.New("no readable group chat matches " + group)
 	case chosen == nil:
 		out["groups"] = groups
-		out["note"] = "More than one of your groups matches; pass the exact id."
+		out["note"] = "More than one readable group matches; pass the exact id."
 	default:
 		out["group"] = chosen
 		out["messages"] = messages
