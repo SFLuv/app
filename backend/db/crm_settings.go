@@ -17,12 +17,12 @@ import (
 
 // crmDefaultStages seed the first pipeline, once per organization.
 var crmDefaultStages = []structs.CRMStage{
-	{Name: "Lead", Probability: 10, Outcome: "open"},
-	{Name: "Qualified", Probability: 25, Outcome: "open"},
-	{Name: "Proposal sent", Probability: 50, Outcome: "open"},
-	{Name: "Negotiation", Probability: 75, Outcome: "open"},
-	{Name: "Won", Probability: 100, Outcome: "won"},
-	{Name: "Lost", Probability: 0, Outcome: "lost"},
+	{Name: "Identified", Probability: 10, Outcome: "open"},
+	{Name: "Cultivating", Probability: 25, Outcome: "open"},
+	{Name: "Ask made", Probability: 50, Outcome: "open"},
+	{Name: "Pledged", Probability: 90, Outcome: "open"},
+	{Name: "Received", Probability: 100, Outcome: "won"},
+	{Name: "Declined", Probability: 0, Outcome: "lost"},
 }
 
 // CRMEnsureDefaults creates the default pipeline the first time the CRM is
@@ -56,7 +56,7 @@ func (a *AppDB) crmEnsureDefaultsTx(ctx context.Context, tx pgx.Tx, orgId int64)
 	}
 	var pipelineId int64
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO crm_pipelines (organization_id, name, position) VALUES ($1, 'Sales pipeline', 0) RETURNING id;
+		INSERT INTO crm_pipelines (organization_id, name, position) VALUES ($1, 'Donor pipeline', 0) RETURNING id;
 	`, orgId).Scan(&pipelineId); err != nil {
 		return err
 	}

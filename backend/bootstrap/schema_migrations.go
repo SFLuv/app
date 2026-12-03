@@ -2989,6 +2989,13 @@ var schemaMigrations = []SchemaMigration{
 			return migrateCRMEmail(ctx, pools)
 		},
 	},
+	{
+		Version:     "1.95",
+		Description: "crm: donor pipeline, and deal amounts in dollars only",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMDonorPipeline(ctx, pools)
+		},
+	},
 }
 
 // migrateW9TINMismatchCount adds the count of failed TIN matches per filing.

@@ -644,3 +644,30 @@ func migrateCRMEmail(ctx context.Context, pools *MigrationPools) error {
 	}
 	return nil
 }
+
+// migrateCRMDonorPipeline renames the first pipeline the CRM seeds from a
+// sales pipeline to a donor pipeline, wherever it still has its seeded name and
+// stage names (a pipeline or stage someone renamed is left alone), and puts any
+// deal quoted in SFLUV into dollars: deals are gifts, counted in dollars.
+func migrateCRMDonorPipeline(ctx context.Context, pools *MigrationPools) error {
+	_, err := pools.App.Exec(ctx, `
+		UPDATE crm_stages s
+		SET name = v.new_name,
+			probability = CASE WHEN s.probability = v.old_probability THEN v.new_probability ELSE s.probability END
+		FROM crm_pipelines p,
+			(VALUES
+				('Lead', 'Identified', 10, 10),
+				('Qualified', 'Cultivating', 25, 25),
+				('Proposal sent', 'Ask made', 50, 50),
+				('Negotiation', 'Pledged', 75, 90),
+				('Won', 'Received', 100, 100),
+				('Lost', 'Declined', 0, 0)
+			) AS v(old_name, new_name, old_probability, new_probability)
+		WHERE s.pipeline_id = p.id AND p.name = 'Sales pipeline' AND s.name = v.old_name;
+
+		UPDATE crm_pipelines SET name = 'Donor pipeline' WHERE name = 'Sales pipeline';
+
+		UPDATE crm_deals SET currency = 'USD' WHERE currency <> 'USD';
+	`)
+	return err
+}

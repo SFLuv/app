@@ -21,7 +21,7 @@ import (
 
 const crmInstructions = `Read-only access to one person's SFLUV CRM: their own contacts, organizations and deals, and the ones others have shared with them. Nothing here can change, share, send or delete anything.
 
-Records are "contact", "organization" or "deal". Find them with crm_search, then read one with crm_get_contact, crm_get_organization or crm_get_deal, which include linked records, attached SFLUV items and recent activity. crm_list_activities reads a record's full timeline (notes, calls, meetings, tasks, linked email threads and changes). Deal amounts are given as decimal amounts with their currency (USD or SFLUV).`
+Records are "contact", "organization" or "deal". Find them with crm_search, then read one with crm_get_contact, crm_get_organization or crm_get_deal, which include linked records, attached SFLUV items and recent activity. crm_list_activities reads a record's full timeline (notes, calls, meetings, tasks, linked email threads and changes). Deals are prospective and received gifts in the donor pipeline; their amounts are US dollars.`
 
 func newCRMServer(app *handlers.AppService) *server.MCPServer {
 	s := server.NewMCPServer("sfluv-crm-readonly", "0.1.0",
@@ -81,7 +81,7 @@ func newCRMServer(app *handlers.AppService) *server.MCPServer {
 	}
 
 	add(mcp.NewTool("crm_list_deals",
-		mcp.WithDescription("List deals, optionally by stage name, owner, close date or text."),
+		mcp.WithDescription("List deals, optionally by stage name, owner, expected gift date or text."),
 		readOnly,
 		mcp.WithString("query", mcp.Description("Optional text in the deal name.")),
 		mcp.WithString("stage", mcp.Description("Optional stage name, as crm_pipeline_summary lists them.")),

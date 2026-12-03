@@ -36,7 +36,7 @@ import {
 const PRIMARY: Record<CrmKind, string[]> = {
   contact: ["first_name", "last_name", "emails", "phones", "job_title"],
   company: ["name", "domain", "website", "phone", "industry"],
-  deal: ["name", "amount_cents", "currency", "pipeline_id", "stage_id", "close_date"],
+  deal: ["name", "amount_cents", "pipeline_id", "stage_id", "close_date"],
 }
 
 const LINKABLE: Record<CrmKind, CrmKind[]> = {
@@ -77,7 +77,6 @@ export function CreateRecordDialog({
     if (!open) return
     const start: Record<string, unknown> = {}
     if (kind === "deal") {
-      start.currency = "USD"
       const pipeline = meta?.pipelines[0]
       if (pipeline) {
         start.pipeline_id = pipeline.id

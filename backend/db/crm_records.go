@@ -265,9 +265,6 @@ func crmNormalize(f structs.CRMField, raw any) (any, error) {
 			return nil, crmInvalid(f.Key, "should be one of the choices")
 		}
 		if s == "" {
-			if f.Key == "currency" {
-				return "USD", nil
-			}
 			return "", nil
 		}
 		for _, o := range f.Options {

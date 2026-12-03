@@ -242,7 +242,7 @@ func crmGuessField(kind, header string, fields []structs.CRMField) string {
 		"lifecycle stage": "lifecycle_stage", "lifecycle": "lifecycle_stage", "stage": "stage_id",
 		"lead status": "lead_status", "website": "website", "url": "website", "domain": "domain",
 		"amount": "amount_cents", "value": "amount_cents", "deal value": "amount_cents",
-		"close date": "close_date", "deal name": "name", "name": "name", "tags": "tags", "tag": "tags",
+		"close date": "close_date", "expected gift date": "close_date", "expected date": "close_date", "deal name": "name", "name": "name", "tags": "tags", "tag": "tags",
 		"city": "city", "state": "region", "region": "region", "country": "country", "zip": "postal_code",
 		"postal code": "postal_code", "address": "address", "street": "address", "industry": "industry",
 		"description": "description", "notes": "description",

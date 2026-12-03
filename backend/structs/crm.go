@@ -134,12 +134,6 @@ var CRMLeadStatuses = []CRMOption{
 	{Value: "bad_timing", Label: "Bad timing"},
 }
 
-// CRMCurrencies are the currencies a deal can be in.
-var CRMCurrencies = []CRMOption{
-	{Value: "USD", Label: "USD"},
-	{Value: "SFLUV", Label: "SFLUV"},
-}
-
 func crmMeta() []CRMField {
 	return []CRMField{
 		{Key: "owner_id", Label: "Owner", Type: CRMFieldOwner, Column: "owner_id", Editable: true, Sortable: true},
@@ -188,10 +182,9 @@ func CRMFieldsFor(kind string) []CRMField {
 		fields = []CRMField{
 			{Key: "name", Label: "Deal name", Type: CRMFieldText, Column: "name", Required: true, Editable: true, Sortable: true, Search: true, MaxLen: 300},
 			{Key: "amount_cents", Label: "Amount", Type: CRMFieldMoney, Column: "amount_cents", Editable: true, Sortable: true},
-			{Key: "currency", Label: "Currency", Type: CRMFieldSelect, Column: "currency", Options: CRMCurrencies, Editable: true},
 			{Key: "pipeline_id", Label: "Pipeline", Type: CRMFieldPipeline, Column: "pipeline_id", Editable: true},
 			{Key: "stage_id", Label: "Stage", Type: CRMFieldStage, Column: "stage_id", Editable: true, Sortable: true},
-			{Key: "close_date", Label: "Close date", Type: CRMFieldDate, Column: "close_date", Editable: true, Sortable: true},
+			{Key: "close_date", Label: "Expected gift date", Type: CRMFieldDate, Column: "close_date", Editable: true, Sortable: true},
 			{Key: "description", Label: "Description", Type: CRMFieldTextarea, Column: "description", Editable: true, MaxLen: 20000},
 			{Key: "stage_entered_at", Label: "In stage since", Type: CRMFieldDateTime, Column: "stage_entered_at", Sortable: true},
 			{Key: "closed_at", Label: "Closed", Type: CRMFieldDateTime, Column: "closed_at", Sortable: true},

@@ -4,6 +4,10 @@ A HubSpot-style CRM for SFLuv's own staff: contacts, organizations and deals, a 
 happened with them, Gmail inside it, links into the rest of SFLUV, and read-only AI agent access. It belongs to
 the house organization and nobody else can open it.
 
+Deals are gifts moving through a donor pipeline (Identified, Cultivating, Ask made, Pledged, then Received or
+Declined), and their amounts are US dollars. The stages are editable in CRM settings; "won" and "lost" in the
+code and API are the Received and Declined outcomes.
+
 ```
 person ──► CRM permissions (house organization only) ──► their own records + records shared with them
              crm.view … crm.admin                          crm_level(record, person) = 0 none · 1 view · 2 comment · 3 edit · 4 manage
@@ -199,7 +203,7 @@ Each call runs as the signed-in person through `handlers.CRMAgent`, re-checks `c
        app, which finishes the sign-in with the person's own session. A sign-in started by one person can't connect a
        mailbox to anyone else.
     4. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `CONNECTORS_ENCRYPTION_KEY` (`openssl rand -hex 32`).
-3. Migrations 1.89–1.94 create everything; the default pipeline and the self-updating email groups are made on
+3. Migrations 1.89–1.95 create everything; the default pipeline and the self-updating email groups are made on
    first use.
 
 ## Where things are

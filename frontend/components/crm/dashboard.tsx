@@ -358,7 +358,7 @@ function PipelineSummary({
               <dd className="text-xs text-muted-foreground">{countLabel(openCount)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground" title="Each open stage's amount times its win probability">
+              <dt className="text-xs text-muted-foreground" title="Each open stage's amount times its likelihood of giving">
                 Weighted forecast
               </dt>
               <dd className="mt-0.5 break-words text-lg font-semibold tabular-nums">
@@ -421,10 +421,10 @@ function PipelineSummary({
 function WonThisMonth({ amounts }: { amounts: Record<string, number> }) {
   const none = Object.values(amounts ?? {}).every((cents) => cents <= 0)
   return (
-    <Section title="Won this month" icon={Trophy} iconClassName="text-green-600 dark:text-green-400">
+    <Section title="Received this month" icon={Trophy} iconClassName="text-green-600 dark:text-green-400">
       <div className="space-y-1">
         <p className="break-words text-2xl font-semibold tabular-nums">{formatAmounts(amounts)}</p>
-        {none && <p className="text-sm text-muted-foreground">No deals won yet this month.</p>}
+        {none && <p className="text-sm text-muted-foreground">No gifts received yet this month.</p>}
       </div>
     </Section>
   )

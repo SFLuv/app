@@ -288,7 +288,7 @@ export function FieldEditor({
             <SelectValue placeholder="—" />
           </SelectTrigger>
           <SelectContent>
-            {field.key !== "currency" && <SelectItem value="__none">—</SelectItem>}
+            <SelectItem value="__none">—</SelectItem>
             {(field.options ?? []).map((o) => (
               <SelectItem key={o.value} value={o.value}>
                 {o.label}

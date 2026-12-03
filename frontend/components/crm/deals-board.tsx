@@ -438,7 +438,7 @@ function BoardColumn({
           <Badge variant="secondary" className="tabular-nums">
             {deals.length}
           </Badge>
-          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground" title="Win probability">
+          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground" title="Likelihood of giving">
             {stage.probability}%
           </span>
         </div>
@@ -553,7 +553,7 @@ function DealCard({
                   "inline-flex items-center gap-1 whitespace-nowrap text-xs",
                   lateToClose ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground",
                 )}
-                title={lateToClose ? "Close date has passed" : "Close date"}
+                title={lateToClose ? "The expected gift date has passed" : "Expected gift date"}
               >
                 <CalendarDays className="h-3.5 w-3.5" aria-hidden />
                 {formatDate(closeDate)}

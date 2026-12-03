@@ -46,7 +46,10 @@ export default function Sidebar({
     <SidebarProvider open={open} onOpenChange={setOpen}>
       <div className="flex h-screen w-full overflow-hidden">
         <DashboardSidebar />
-        <SidebarInset className="flex flex-col w-full">
+        {/* min-w-0: without it the page can't be narrower than its widest
+            unbreakable content (the title bar's row of tabs, say), so it
+            spills past the screen's edge and gets scrolled out of view. */}
+        <SidebarInset className="flex min-w-0 flex-col w-full">
           {/* The sidebar collapses and opens from its own top on a computer, so
               this bar is only for a phone, where the sidebar is a sheet that
               needs a button to open, and for Connect when signed out. */}

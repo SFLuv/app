@@ -30,8 +30,8 @@ type Outcome = CrmStage["outcome"]
 
 const OUTCOMES: { value: Outcome; label: string }[] = [
   { value: "open", label: "Open" },
-  { value: "won", label: "Won" },
-  { value: "lost", label: "Lost" },
+  { value: "won", label: "Received" },
+  { value: "lost", label: "Declined" },
 ]
 
 // The same rules the server enforces (backend/db/crm_settings.go), checked
@@ -42,12 +42,12 @@ const MAX_STAGE_NAME = 80
 
 // A new pipeline starts from the same shape the CRM seeds its first one with.
 const DEFAULT_STAGES: { name: string; probability: number; outcome: Outcome }[] = [
-  { name: "Lead", probability: 10, outcome: "open" },
-  { name: "Qualified", probability: 25, outcome: "open" },
-  { name: "Proposal sent", probability: 50, outcome: "open" },
-  { name: "Negotiation", probability: 75, outcome: "open" },
-  { name: "Won", probability: 100, outcome: "won" },
-  { name: "Lost", probability: 0, outcome: "lost" },
+  { name: "Identified", probability: 10, outcome: "open" },
+  { name: "Cultivating", probability: 25, outcome: "open" },
+  { name: "Ask made", probability: 50, outcome: "open" },
+  { name: "Pledged", probability: 90, outcome: "open" },
+  { name: "Received", probability: 100, outcome: "won" },
+  { name: "Declined", probability: 0, outcome: "lost" },
 ]
 
 interface DraftStage {
@@ -65,8 +65,8 @@ type PipelineBody = {
 }
 
 function OutcomeBadge({ outcome }: { outcome: Outcome }) {
-  if (outcome === "won") return <Badge variant="success">Won</Badge>
-  if (outcome === "lost") return <Badge variant="destructive">Lost</Badge>
+  if (outcome === "won") return <Badge variant="success">Received</Badge>
+  if (outcome === "lost") return <Badge variant="destructive">Declined</Badge>
   return <Badge variant="secondary">Open</Badge>
 }
 
@@ -257,7 +257,7 @@ function PipelineEditor({ pipeline, onClose }: { pipeline?: CrmPipeline; onClose
     setStages((list) => list.map((s) => (s.key === key ? { ...s, ...patch } : s)))
 
   const setOutcome = (stage: DraftStage, outcome: Outcome) => {
-    // Won and lost are certainties; nudge the probability to match.
+    // Received and declined are certainties; nudge the probability to match.
     const probability = outcome === "won" ? "100" : outcome === "lost" ? "0" : stage.probability
     update(stage.key, { outcome, probability })
   }
