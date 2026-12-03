@@ -1126,15 +1126,30 @@ function ThreadRow({
   const suggested = item.suggested ?? []
 
   return (
+    // A click anywhere on the row opens the thread; its own controls (select,
+    // star, record links, suggestions) keep their clicks. The button inside
+    // stays the way to open it from the keyboard.
     <li
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest("button, a, input, label, [role='checkbox'], [data-row-control]")) return
+        if (window.getSelection()?.toString()) return
+        onOpen()
+      }}
       className={cn(
-        "relative flex gap-0.5 border-b border-border/60 px-1 py-2.5 last:border-b-0 sm:gap-1 sm:px-1.5",
+        "relative flex cursor-pointer gap-0.5 border-b border-border/60 px-1 py-2.5 last:border-b-0 sm:gap-1 sm:px-1.5",
         wide && "md:items-center md:py-1.5",
         selected ? "bg-primary/[0.08]" : checked ? "bg-primary/[0.04]" : "hover:bg-muted/40",
       )}
     >
       <div className={cn("flex shrink-0 flex-col items-center", wide && "md:flex-row")}>
-        <span className="flex h-8 w-8 items-center justify-center">
+        {/* The box around the checkbox selects too, rather than opening. */}
+        <span
+          data-row-control
+          className="flex h-8 w-8 cursor-default items-center justify-center"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) onCheck()
+          }}
+        >
           <Checkbox checked={checked} onCheckedChange={onCheck} aria-label={`Select ${item.subject || "this thread"}`} />
         </span>
         <button
