@@ -1062,7 +1062,7 @@ export function VolunteerEventsManager({
                       {(openEvent.waivers?.length ?? 0) > 0 ? "Sign-ups & waivers" : "Sign-ups"}
                     </Button>
                   )}
-                  {canReview && openEvent.review_status !== "rejected" && (
+                  {openEvent.review_status !== "rejected" && openEvent.status !== "cancelled" && (
                     <Button variant="outline" size="sm" onClick={() => setSurveyEvent(openEvent)}>
                       <MessageSquareText className="mr-2 h-3.5 w-3.5" />
                       Survey
@@ -1130,6 +1130,8 @@ export function VolunteerEventsManager({
         <EventSurveyModal
           open
           onOpenChange={(next) => !next && setSurveyEvent(null)}
+          eventsBase={basePath}
+          surveysBase={basePath.startsWith("/admin") ? "/admin/surveys" : "/affiliates/surveys"}
           eventId={surveyEvent.id}
           eventTitle={surveyEvent.title}
           recurring={Boolean(surveyEvent.recurrence?.frequency && surveyEvent.recurrence.frequency !== "none")}

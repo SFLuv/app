@@ -77,3 +77,14 @@ Admin:
 5. Someone who never redeemed scans a spent code → old "already redeemed" error.
 6. W-9 blocked account → answers saved, bonus "not sent"; clear W-9 → rescan → bonus paid.
 7. Expired event → survey closed. Responses + CSV in admin.
+
+## v1.1: the Surveys library (branch `sanchezo/survey-library`, on top of v1)
+
+Surveys become their own records. An event links to one survey, and one survey can sit on many events.
+
+- **Migration 1.91 (bot DB):** a `surveys` table (`organization_id` NULL = SFLuv's own), plus `event_surveys.survey_id` and `event_survey_responses.survey_id`. v1's per-event surveys are grouped (per series, identical content) into library surveys, keeping their question ids so old responses still line up. The per-event columns stay as a read fallback for one release.
+- **Who:** admins see and manage every survey (`/admin/surveys*`). An affiliate sees and manages only its organization's (`/affiliates/surveys*`) and attaches them only to its own events. An organization's survey can't go on another organization's event.
+- **Attaching:** `PUT {admin|affiliates}/volunteer-events/{id}/survey {survey_id|null, apply_to_series}`, from the event form's "Attach survey" dropdown (with "+ New survey") or the event's Survey button. `GET` on the same path returns the linked survey.
+- **Responses:** per event or across all of a survey's events, as JSON or CSV (`/surveys/{id}/responses[.csv]?event_id=`).
+- **UI:** one shared `SurveysManager` behind an Events / Surveys switch, in admin Events and on the affiliate page. The shared editor, picker and responses components live in `frontend/components/surveys/`.
+- **Funding (decided 2026-12-03, details pending):** affiliate bonuses must be covered at approval; admin (SFLuv) bonuses are faucet-paid. Note that the per-affiliate allocation no longer exists: approval checks the faucet's unallocated balance. Until the rule is settled, an affiliate can't attach a paid survey to an already-approved event, and can't raise the bonus on a survey that's already on events.

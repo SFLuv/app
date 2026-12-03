@@ -91,6 +91,7 @@ import {
 import { Event, EventsStatus } from "@/types/event"
 import { AddVolunteerEventModal, type VolunteerEventDraft, type WaiverOption } from "@/components/events/add-volunteer-event-modal"
 import { VolunteerEventsManager, type ManagedVolunteerEvent } from "@/components/events/volunteer-events-manager"
+import { SurveysManager } from "@/components/surveys/surveys-manager"
 import { DrainFaucetModal } from "@/components/events/drain-faucet-modal"
 import { OrganizationManagement } from "@/components/admin/organization-management"
 import { WorkflowDetailsModal } from "@/components/workflows/workflow-details-modal"
@@ -389,6 +390,8 @@ export default function AdminPage() {
   const [eventsCount, setEventsCount] = useState<number>(readQueryNumber("events_count", 10))
   const [eventsExpired, setEventsExpired] = useState<boolean>(readQueryBoolean("events_expired", false))
   const [editingVolunteerEvent, setEditingVolunteerEvent] = useState<ManagedVolunteerEvent | null>(null)
+  // The Events tab shows events or the survey library.
+  const [eventsView, setEventsView] = useState<"events" | "surveys">("events")
   const [eventsModalOpen, setEventsModalOpen] = useState<boolean>(false)
   const [eventDetailModalOpen, setEventDetailModalOpen] = useState<boolean>(false)
   const [deleteEventError, setDeleteEventError] = useState<string | undefined>(undefined)
@@ -5375,6 +5378,16 @@ export default function AdminPage() {
         </TabsContent>
 
         <TabsContent value="events" className="space-y-6">
+          <div className="flex gap-2">
+            <Button size="sm" variant={eventsView === "events" ? "default" : "outline"} onClick={() => setEventsView("events")}>
+              Events
+            </Button>
+            <Button size="sm" variant={eventsView === "surveys" ? "default" : "outline"} onClick={() => setEventsView("surveys")}>
+              Surveys
+            </Button>
+          </div>
+          {eventsView === "surveys" && <SurveysManager surveysBase="/admin/surveys" isAdmin />}
+          <div className={eventsView === "surveys" ? "hidden" : "space-y-6"}>
           <VolunteerEventsManager
             basePath="/admin/volunteer-events"
             canReview
@@ -5421,6 +5434,7 @@ export default function AdminPage() {
             unallocatedBalance={unallocatedBalance !== undefined ? Number(unallocatedBalance) : 0}
             submitLabel="Save changes"
             waiverOptions={waiverOptions}
+            surveysScope="/admin"
           />
 
           <AddVolunteerEventModal
@@ -5431,6 +5445,7 @@ export default function AdminPage() {
             discardPhoto={discardVolunteerEventPhoto}
             unallocatedBalance={unallocatedBalance !== undefined ? Number(unallocatedBalance) : 0}
             waiverOptions={waiverOptions}
+            surveysScope="/admin"
           />
           <DrainFaucetModal
             open={drainFaucetModalOpen}
@@ -5439,6 +5454,7 @@ export default function AdminPage() {
             drainFaucetError={drainFaucetError}
             faucetBalance={faucetBalance === "-" ? undefined : String(faucetBalance)}
           />
+          </div>
         </TabsContent>
 
         <TabsContent value="qrcodes" className="space-y-6">

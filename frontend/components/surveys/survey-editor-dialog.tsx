@@ -1,0 +1,239 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { useApp } from "@/context/AppProvider"
+import { EventSurveyQuestion, LibrarySurvey, SurveyQuestionKind } from "@/types/event-survey"
+
+// A question being edited: options as one line each.
+interface DraftQuestion {
+  key: string
+  id: string
+  kind: SurveyQuestionKind
+  prompt: string
+  optionsText: string
+  required: boolean
+}
+
+const DEFAULT_BONUS = 5
+const MAX_QUESTIONS = 12
+
+let draftCounter = 0
+const newKey = () => `q${Date.now()}_${draftCounter++}`
+
+const toDraft = (q: EventSurveyQuestion): DraftQuestion => ({
+  key: newKey(),
+  id: q.id,
+  kind: q.kind,
+  prompt: q.prompt,
+  optionsText: (q.options || []).join("\n"),
+  required: q.required,
+})
+
+/** A starting point for the common case: feedback on a volunteer shift. */
+export const volunteerFeedbackTemplate = (): DraftQuestion[] => [
+  { key: newKey(), id: "", kind: "rating", prompt: "How was your experience volunteering today?", optionsText: "", required: true },
+  { key: newKey(), id: "", kind: "choice", prompt: "Would you volunteer with us again?", optionsText: "Yes\nMaybe\nNo", required: true },
+  { key: newKey(), id: "", kind: "text", prompt: "What could we do better?", optionsText: "", required: false },
+  { key: newKey(), id: "", kind: "text", prompt: "Anything else you'd like to share?", optionsText: "", required: false },
+]
+
+const kindLabel: Record<SurveyQuestionKind, string> = {
+  rating: "Rating 1–5",
+  choice: "Multiple choice",
+  text: "Short answer",
+}
+
+interface SurveyEditorDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** "/admin/surveys" or "/affiliates/surveys". */
+  surveysBase: string
+  /** The survey to edit, or null to create one. */
+  survey: LibrarySurvey | null
+  onSaved: (survey: LibrarySurvey) => void
+}
+
+/**
+ * Creates or edits a library survey. Shared by the admin and affiliate Surveys
+ * tabs and the event form's "+ New survey" shortcut. Messages are inline: this
+ * app has no toast host mounted.
+ */
+export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, onSaved }: SurveyEditorDialogProps) {
+  const { authFetch } = useApp()
+  const [title, setTitle] = useState("")
+  const [intro, setIntro] = useState("")
+  const [bonus, setBonus] = useState(String(DEFAULT_BONUS))
+  const [questions, setQuestions] = useState<DraftQuestion[]>([])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (!open) return
+    setError("")
+    if (survey) {
+      setTitle(survey.title)
+      setIntro(survey.intro)
+      setBonus(String(survey.bonus_sfluv))
+      setQuestions(survey.questions.map(toDraft))
+    } else {
+      setTitle("")
+      setIntro("")
+      setBonus(String(DEFAULT_BONUS))
+      setQuestions(volunteerFeedbackTemplate())
+    }
+  }, [open, survey])
+
+  const update = (key: string, patch: Partial<DraftQuestion>) =>
+    setQuestions((qs) => qs.map((q) => (q.key === key ? { ...q, ...patch } : q)))
+  const move = (index: number, delta: number) =>
+    setQuestions((qs) => {
+      const target = index + delta
+      if (target < 0 || target >= qs.length) return qs
+      const next = [...qs]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+
+  const save = async () => {
+    setError("")
+    const bonusNumber = Number(bonus)
+    if (!title.trim()) {
+      setError("Give the survey a name.")
+      return
+    }
+    if (!Number.isInteger(bonusNumber) || bonusNumber < 0) {
+      setError("The bonus must be a whole number of SFLUV.")
+      return
+    }
+    setSaving(true)
+    try {
+      const res = await authFetch(survey ? `${surveysBase}/${survey.id}` : surveysBase, {
+        method: survey ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          intro,
+          bonus_sfluv: bonusNumber,
+          questions: questions.map((q) => ({
+            id: q.id,
+            kind: q.kind,
+            prompt: q.prompt,
+            required: q.required,
+            options: q.kind === "choice" ? q.optionsText.split("\n").map((o) => o.trim()).filter(Boolean) : undefined,
+          })),
+        }),
+      })
+      if (!res.ok) {
+        const text = (await res.text()).trim()
+        setError(text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "Couldn't save the survey.")
+        return
+      }
+      const body = (await res.json()) as { survey: LibrarySurvey }
+      onSaved(body.survey)
+      onOpenChange(false)
+    } catch {
+      setError("Couldn't save the survey.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{survey ? "Edit survey" : "New survey"}</DialogTitle>
+          <DialogDescription>
+            People who redeem an event&apos;s QR code get its survey right after redeeming, or when they scan the code
+            again. Answering pays the bonus once per person per event.
+            {survey && survey.response_count > 0
+              ? " Answers already given keep the questions as they were asked."
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
+            <label className="space-y-1 text-sm">
+              <span className="font-medium">Name</span>
+              <Input value={title} maxLength={120} placeholder="e.g. Breakfast shift feedback" onChange={(e) => setTitle(e.target.value)} />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium">Bonus (SFLUV)</span>
+              <Input type="number" min={0} max={100} step={1} value={bonus} onChange={(e) => setBonus(e.target.value)} />
+            </label>
+          </div>
+          <label className="block space-y-1 text-sm">
+            <span className="font-medium">Introduction (optional)</span>
+            <Textarea rows={2} value={intro} maxLength={1000} onChange={(e) => setIntro(e.target.value)} />
+          </label>
+
+          <div className="space-y-3">
+            {questions.map((q, i) => (
+              <div key={q.key} className="space-y-2 rounded-md border p-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold">{i + 1}.</span>
+                  <select
+                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                    value={q.kind}
+                    onChange={(e) => update(q.key, { kind: e.target.value as SurveyQuestionKind })}
+                  >
+                    {(Object.keys(kindLabel) as SurveyQuestionKind[]).map((k) => (
+                      <option key={k} value={k}>
+                        {kindLabel[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="ml-auto flex items-center gap-1 text-xs">
+                    <input type="checkbox" checked={q.required} onChange={(e) => update(q.key, { required: e.target.checked })} />
+                    Required
+                  </label>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">
+                    <ArrowUp className="h-4 w-4" />
+                  </Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => move(i, 1)} disabled={i === questions.length - 1} aria-label="Move down">
+                    <ArrowDown className="h-4 w-4" />
+                  </Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setQuestions((qs) => qs.filter((x) => x.key !== q.key))} aria-label="Remove question">
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+                <Input placeholder="Question" value={q.prompt} maxLength={300} onChange={(e) => update(q.key, { prompt: e.target.value })} />
+                {q.kind === "choice" && (
+                  <Textarea rows={3} placeholder="One answer per line" value={q.optionsText} onChange={(e) => update(q.key, { optionsText: e.target.value })} />
+                )}
+              </div>
+            ))}
+            {questions.length < MAX_QUESTIONS && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setQuestions((qs) => [...qs, { key: newKey(), id: "", kind: "rating", prompt: "", optionsText: "", required: false }])}
+              >
+                <Plus className="mr-2 h-3.5 w-3.5" />
+                Add question
+              </Button>
+            )}
+          </div>
+
+          {error && <p className="text-sm text-[#b42318] dark:text-[#ffb4a8]">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={save} disabled={saving || questions.length === 0}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {survey ? "Save changes" : "Create survey"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

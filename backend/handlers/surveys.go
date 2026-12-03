@@ -420,3 +420,48 @@ func (a *AppService) AffiliateSurveyResponsesCSV(w http.ResponseWriter, r *http.
 func (a *AppService) AffiliateAttachEventSurvey(w http.ResponseWriter, r *http.Request) {
 	a.attachEventSurvey(w, r, false)
 }
+
+// getEventSurveyLink says which library survey an event carries, and how many
+// have answered it there.
+func (a *AppService) getEventSurveyLink(w http.ResponseWriter, r *http.Request, admin bool) {
+	sc, ok := a.surveyScopeFor(w, r, admin)
+	if !ok {
+		return
+	}
+	eventId := strings.TrimSpace(r.PathValue("id"))
+	eventOrg, _, err := a.bot.db.GetEventOrganizationAndStatus(r.Context(), eventId)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if !sc.admin && !sameOrg(eventOrg, sc.orgId) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	linked, err := a.bot.db.GetEventSurvey(r.Context(), eventId)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	responses, err := a.bot.db.GetEventSurveyResponses(r.Context(), eventId)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	var survey *structs.Survey
+	if linked != nil && linked.SurveyId != "" {
+		survey, _ = a.bot.db.GetSurvey(r.Context(), linked.SurveyId)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"survey": survey, "response_count": len(responses)})
+}
+
+func (a *AppService) AdminGetEventSurveyLink(w http.ResponseWriter, r *http.Request) {
+	a.getEventSurveyLink(w, r, true)
+}
+func (a *AppService) AffiliateGetEventSurveyLink(w http.ResponseWriter, r *http.Request) {
+	a.getEventSurveyLink(w, r, false)
+}

@@ -409,7 +409,7 @@ func AddBotRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppService) {
 	r.Post("/redeem", s.Redeem)
 
 	// Event surveys, admin side: attach/replace/remove, and the responses.
-	r.Get("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminGetEventSurvey, a))
+	r.Get("/admin/volunteer-events/{id}/survey", withAdmin(a.AdminGetEventSurveyLink, a))
 	// v1.1: an event links to a library survey ({survey_id, apply_to_series}).
 	r.Put("/admin/volunteer-events/{id}/survey", withAdmin(a.AdminAttachEventSurvey, a))
 	r.Delete("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminDeleteEventSurvey, a))
@@ -534,6 +534,7 @@ func AddAffiliateRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppServi
 	r.Post("/affiliates/surveys/{id}/archive", withCapability(structs.CapAffiliateEventsManage, a.AffiliateArchiveSurvey, a))
 	r.Get("/affiliates/surveys/{id}/responses", withCapability(structs.CapAffiliateEventsView, a.AffiliateSurveyResponses, a))
 	r.Get("/affiliates/surveys/{id}/responses.csv", withCapability(structs.CapAffiliateEventsView, a.AffiliateSurveyResponsesCSV, a))
+	r.Get("/affiliates/volunteer-events/{id}/survey", withCapability(structs.CapAffiliateEventsView, a.AffiliateGetEventSurveyLink, a))
 	r.Put("/affiliates/volunteer-events/{id}/survey", withCapability(structs.CapAffiliateEventsManage, a.AffiliateAttachEventSurvey, a))
 
 	r.Get("/affiliates/{user_id}", withCapability(structs.CapAffiliateEventsView, a.GetAffiliate, a))
