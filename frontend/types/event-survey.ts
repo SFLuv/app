@@ -66,3 +66,27 @@ export interface EventSurveyResponse {
 export const surveyNeedsAction = (view: EventSurveyView): boolean =>
   view.status === "open" ||
   (view.status === "answered" && (view.payout_state === "blocked" || view.payout_state === "failed"))
+
+// The survey library (v1.1).
+export interface LibrarySurvey {
+  id: string
+  organization_id: number | null
+  organization_name?: string
+  owner?: string
+  title: string
+  intro: string
+  questions: EventSurveyQuestion[]
+  bonus_sfluv: number
+  archived: boolean
+  created_at: number
+  updated_at: number
+  event_count: number
+  response_count: number
+}
+
+export interface SurveyEventUse {
+  event_id: string
+  title: string
+  start_at: number
+  response_count: number
+}

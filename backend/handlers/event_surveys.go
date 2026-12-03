@@ -509,26 +509,6 @@ func surveyPayoutMessage(state string, bonus uint64) string {
 
 // ── Admin ────────────────────────────────────────────────────────────────────
 
-// AdminGetEventSurvey returns an event's survey and how many have answered.
-func (s *BotService) AdminGetEventSurvey(w http.ResponseWriter, r *http.Request) {
-	eventId := strings.TrimSpace(r.PathValue("id"))
-	survey, err := s.db.GetEventSurvey(r.Context(), eventId)
-	if err != nil {
-		fmt.Printf("error loading survey for event %s: %s\n", eventId, err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	responses, err := s.db.GetEventSurveyResponses(r.Context(), eventId)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"survey":         survey,
-		"response_count": len(responses),
-	})
-}
-
 // AdminDeleteEventSurvey removes the survey (from later occurrences too when
 // ?series=true). Responses already given are kept.
 func (s *BotService) AdminDeleteEventSurvey(w http.ResponseWriter, r *http.Request) {
