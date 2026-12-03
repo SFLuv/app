@@ -146,6 +146,8 @@ func payoutSourceLabel(source string) string {
 		return "Project management bounty"
 	case db.PayoutSourceAdminManual:
 		return "Payment from SFLuv"
+	case db.PayoutSourceEventSurvey:
+		return "Survey reward"
 	default:
 		return "Reward"
 	}
