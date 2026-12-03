@@ -113,10 +113,10 @@ type Survey struct {
 	Archived         bool                   `json:"archived"`
 	// A bonus raise an affiliate asked for, waiting on an admin.
 	PendingBonusSfluv *uint64 `json:"pending_bonus_sfluv,omitempty"`
-	CreatedAt        int64                  `json:"created_at"`
-	UpdatedAt        int64                  `json:"updated_at"`
-	EventCount       int                    `json:"event_count"`
-	ResponseCount    int                    `json:"response_count"`
+	CreatedAt         int64   `json:"created_at"`
+	UpdatedAt         int64   `json:"updated_at"`
+	EventCount        int     `json:"event_count"`
+	ResponseCount     int     `json:"response_count"`
 }
 
 type SurveyRequest struct {
