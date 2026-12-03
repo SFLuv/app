@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { AlertTriangle, CheckCircle2, Clock, Download, Leaf, Link as LinkIcon, Loader2, Megaphone, Pencil, QrCode, Users, XCircle, ChevronRight } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Clock, Download, Leaf, Link as LinkIcon, Loader2, Megaphone, MessageSquareText, Pencil, QrCode, Users, XCircle, ChevronRight } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { EventBlastModal } from "@/components/events/event-blast-modal"
 import { EventRosterModal } from "@/components/events/event-roster-modal"
+import { EventSurveyModal } from "@/components/events/event-survey-modal"
 import { Pagination } from "@/components/opportunities/pagination"
 import { useApp } from "@/context/AppProvider"
 import { useToast } from "@/hooks/use-toast"
@@ -360,6 +361,7 @@ export function VolunteerEventsManager({
   const [openEvent, setOpenEvent] = useState<ManagedVolunteerEvent | null>(null)
   const [blastEvent, setBlastEvent] = useState<ManagedVolunteerEvent | null>(null)
   const [rosterEvent, setRosterEvent] = useState<ManagedVolunteerEvent | null>(null)
+  const [surveyEvent, setSurveyEvent] = useState<ManagedVolunteerEvent | null>(null)
   const [error, setError] = useState("")
   // First-load-only spinner. The poll below must never blank a list the user is
   // reading, so the placeholder is gated on whether we have ever loaded rather
@@ -1060,6 +1062,12 @@ export function VolunteerEventsManager({
                       {(openEvent.waivers?.length ?? 0) > 0 ? "Sign-ups & waivers" : "Sign-ups"}
                     </Button>
                   )}
+                  {canReview && openEvent.review_status !== "rejected" && (
+                    <Button variant="outline" size="sm" onClick={() => setSurveyEvent(openEvent)}>
+                      <MessageSquareText className="mr-2 h-3.5 w-3.5" />
+                      Survey
+                    </Button>
+                  )}
                   {openEvent.review_status === "approved" && (openEvent.signup_count ?? 0) > 0 && (
                     <Button variant="outline" size="sm" disabled={busyId === openEvent.id} onClick={() => setBlastEvent(openEvent)}>
                       <Megaphone className="mr-2 h-3.5 w-3.5" />
@@ -1115,6 +1123,16 @@ export function VolunteerEventsManager({
           eventId={rosterEvent.id}
           eventTitle={rosterEvent.title}
           ended={rosterEvent.status === "ended" || rosterEvent.status === "cancelled"}
+        />
+      )}
+
+      {surveyEvent && (
+        <EventSurveyModal
+          open
+          onOpenChange={(next) => !next && setSurveyEvent(null)}
+          eventId={surveyEvent.id}
+          eventTitle={surveyEvent.title}
+          recurring={Boolean(surveyEvent.recurrence?.frequency && surveyEvent.recurrence.frequency !== "none")}
         />
       )}
 
