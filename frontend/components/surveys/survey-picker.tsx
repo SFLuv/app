@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { useApp } from "@/context/AppProvider"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { LibrarySurvey } from "@/types/event-survey"
 import { SurveyEditorDialog } from "@/components/surveys/survey-editor-dialog"
 
 const NEW = "__new__"
+// The dropdown can't use "" as a value, so "no survey" has its own.
+const NONE = "__none__"
 
 interface SurveyPickerProps {
   /** "/admin/surveys" or "/affiliates/surveys". */
@@ -53,29 +56,34 @@ export function SurveyPicker({ surveysBase, value, onChange, disabled }: SurveyP
 
   return (
     <div className="space-y-1">
-      <select
-        className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-        value={value}
+      <Select
+        value={value || NONE}
         disabled={disabled || !loaded}
-        onChange={(e) => {
-          if (e.target.value === NEW) {
+        onValueChange={(next) => {
+          if (next === NEW) {
             setEditorOpen(true)
             return
           }
-          onChange(e.target.value, surveys.find((s) => s.id === e.target.value) ?? null)
+          const id = next === NONE ? "" : next
+          onChange(id, surveys.find((s) => s.id === id) ?? null)
         }}
       >
-        <option value="">No survey</option>
-        {/* An archived survey already on the event stays selectable. */}
-        {value && !selected && <option value={value}>Current survey</option>}
-        {surveys.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.title}
-            {s.bonus_sfluv > 0 ? ` (+${s.bonus_sfluv} SFLUV)` : ""}
-          </option>
-        ))}
-        <option value={NEW}>+ New survey…</option>
-      </select>
+        <SelectTrigger className="h-10 w-full text-sm">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NONE}>No survey</SelectItem>
+          {/* An archived survey already on the event stays selectable. */}
+          {value && !selected && <SelectItem value={value}>Current survey</SelectItem>}
+          {surveys.map((s) => (
+            <SelectItem key={s.id} value={s.id}>
+              {s.title}
+              {s.bonus_sfluv > 0 ? ` (+${s.bonus_sfluv} SFLUV)` : ""}
+            </SelectItem>
+          ))}
+          <SelectItem value={NEW}>+ New survey…</SelectItem>
+        </SelectContent>
+      </Select>
       {selected && (
         <p className="text-xs text-muted-foreground">
           {selected.questions.length} question{selected.questions.length === 1 ? "" : "s"}

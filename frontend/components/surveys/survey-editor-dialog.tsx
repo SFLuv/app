@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { ArrowDown, ArrowUp, Loader2, Plus, Trash2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { useApp } from "@/context/AppProvider"
 import { EventSurveyQuestion, LibrarySurvey, SurveyQuestionKind } from "@/types/event-survey"
@@ -16,7 +17,8 @@ interface DraftQuestion {
   id: string
   kind: SurveyQuestionKind
   prompt: string
-  optionsText: string
+  /** A multiple-choice question's answers, one field each. */
+  options: string[]
   required: boolean
 }
 
@@ -31,16 +33,16 @@ const toDraft = (q: EventSurveyQuestion): DraftQuestion => ({
   id: q.id,
   kind: q.kind,
   prompt: q.prompt,
-  optionsText: (q.options || []).join("\n"),
+  options: q.options && q.options.length > 0 ? [...q.options] : [],
   required: q.required,
 })
 
 /** A starting point for the common case: feedback on a volunteer shift. */
 export const volunteerFeedbackTemplate = (): DraftQuestion[] => [
-  { key: newKey(), id: "", kind: "rating", prompt: "How was your experience volunteering today?", optionsText: "", required: true },
-  { key: newKey(), id: "", kind: "choice", prompt: "Would you volunteer with us again?", optionsText: "Yes\nMaybe\nNo", required: true },
-  { key: newKey(), id: "", kind: "text", prompt: "What could we do better?", optionsText: "", required: false },
-  { key: newKey(), id: "", kind: "text", prompt: "Anything else you'd like to share?", optionsText: "", required: false },
+  { key: newKey(), id: "", kind: "rating", prompt: "How was your experience volunteering today?", options: [], required: true },
+  { key: newKey(), id: "", kind: "choice", prompt: "Would you volunteer with us again?", options: ["Yes", "Maybe", "No"], required: true },
+  { key: newKey(), id: "", kind: "text", prompt: "What could we do better?", options: [], required: false },
+  { key: newKey(), id: "", kind: "text", prompt: "Anything else you'd like to share?", options: [], required: false },
 ]
 
 const kindLabel: Record<SurveyQuestionKind, string> = {
@@ -125,7 +127,7 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
             kind: q.kind,
             prompt: q.prompt,
             required: q.required,
-            options: q.kind === "choice" ? q.optionsText.split("\n").map((o) => o.trim()).filter(Boolean) : undefined,
+            options: q.kind === "choice" ? q.options.map((o) => o.trim()).filter(Boolean) : undefined,
           })),
         }),
       })
@@ -180,17 +182,25 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
               <div key={q.key} className="space-y-2 rounded-md border p-3">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold">{i + 1}.</span>
-                  <select
-                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                  <Select
                     value={q.kind}
-                    onChange={(e) => update(q.key, { kind: e.target.value as SurveyQuestionKind })}
+                    onValueChange={(value) => {
+                      const kind = value as SurveyQuestionKind
+                      // A new multiple-choice question starts with two empty answers to fill in.
+                      update(q.key, kind === "choice" && q.options.length === 0 ? { kind, options: ["", ""] } : { kind })
+                    }}
                   >
-                    {(Object.keys(kindLabel) as SurveyQuestionKind[]).map((k) => (
-                      <option key={k} value={k}>
-                        {kindLabel[k]}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger className="h-9 w-44 text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(kindLabel) as SurveyQuestionKind[]).map((k) => (
+                        <SelectItem key={k} value={k}>
+                          {kindLabel[k]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <label className="ml-auto flex items-center gap-1 text-xs">
                     <input type="checkbox" checked={q.required} onChange={(e) => update(q.key, { required: e.target.checked })} />
                     Required
@@ -207,7 +217,7 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
                 </div>
                 <Input placeholder="Question" value={q.prompt} maxLength={300} onChange={(e) => update(q.key, { prompt: e.target.value })} />
                 {q.kind === "choice" && (
-                  <Textarea rows={3} placeholder="One answer per line" value={q.optionsText} onChange={(e) => update(q.key, { optionsText: e.target.value })} />
+                  <ChoiceOptionsEditor options={q.options} onChange={(options) => update(q.key, { options })} />
                 )}
               </div>
             ))}
@@ -215,7 +225,7 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setQuestions((qs) => [...qs, { key: newKey(), id: "", kind: "rating", prompt: "", optionsText: "", required: false }])}
+                onClick={() => setQuestions((qs) => [...qs, { key: newKey(), id: "", kind: "rating", prompt: "", options: [], required: false }])}
               >
                 <Plus className="mr-2 h-3.5 w-3.5" />
                 Add question
@@ -236,5 +246,72 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const MAX_OPTIONS = 8
+
+/**
+ * A multiple-choice question's answers: one field each, a remove button on
+ * each, and "+ Add answer" (or Enter in the last field) to add the next one
+ * with the cursor already in it.
+ */
+function ChoiceOptionsEditor({ options, onChange }: { options: string[]; onChange: (options: string[]) => void }) {
+  const inputs = useRef<(HTMLInputElement | null)[]>([])
+  const [focusIndex, setFocusIndex] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (focusIndex === null) return
+    inputs.current[focusIndex]?.focus()
+    setFocusIndex(null)
+  }, [focusIndex, options.length])
+
+  const add = (after = options.length - 1) => {
+    if (options.length >= MAX_OPTIONS) return
+    const next = [...options]
+    next.splice(after + 1, 0, "")
+    onChange(next)
+    setFocusIndex(after + 1)
+  }
+
+  return (
+    <div className="space-y-2 pl-1">
+      <p className="text-xs font-medium text-muted-foreground">Answers to choose from</p>
+      {options.map((option, index) => (
+        <div key={index} className="flex items-center gap-2">
+          <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-muted-foreground/60" aria-hidden />
+          <Input
+            ref={(el) => {
+              inputs.current[index] = el
+            }}
+            value={option}
+            maxLength={120}
+            placeholder={`Answer ${index + 1}`}
+            onChange={(e) => onChange(options.map((o, i) => (i === index ? e.target.value : o)))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault()
+                add(index)
+              }
+            }}
+          />
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8 shrink-0"
+            onClick={() => onChange(options.filter((_, i) => i !== index))}
+            aria-label={`Remove answer ${index + 1}`}
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      ))}
+      {options.length < MAX_OPTIONS && (
+        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => add()}>
+          <Plus className="mr-2 h-3.5 w-3.5" />
+          Add answer
+        </Button>
+      )}
+    </div>
   )
 }
