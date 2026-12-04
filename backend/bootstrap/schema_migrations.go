@@ -3013,7 +3013,7 @@ var schemaMigrations = []SchemaMigration{
 		},
 	},
 	{
-		Version:     "1.91",
+		Version:     "1.98",
 		Description: "survey library: surveys as their own records, attachable to many events; v1 per-event surveys moved in",
 		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
 			return migrateSurveyLibrary(ctx, pools)

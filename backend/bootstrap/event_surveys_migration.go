@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// migrateEventSurveys is the 1.90 migration body: a short feedback survey on a
+// migrateEventSurveys is the 1.97 migration body: a short feedback survey on a
 // volunteer event, opened by scanning the event's QR code again after
 // redeeming it, and paid for with a bonus. See docs/features/event-surveys.md.
 //

@@ -7,11 +7,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// migrateSurveyLibrary is the 1.91 migration body: surveys become their own
+// migrateSurveyLibrary is the 1.98 migration body: surveys become their own
 // records (a library), and an event links to one. One survey can sit on many
 // events. See docs/features/event-surveys.md.
 //
-// v1 (1.90) stored the questions on each event. Each group of v1 events that
+// v1 (1.97) stored the questions on each event. Each group of v1 events that
 // share a series (or a lone event) and carry identical questions, intro and
 // bonus becomes one library survey. Question ids are kept, so responses
 // already given still line up with their questions. The per-event columns stay
