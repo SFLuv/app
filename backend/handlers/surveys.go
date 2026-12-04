@@ -10,6 +10,7 @@ import (
 
 	"github.com/SFLuv/app/backend/structs"
 	"github.com/SFLuv/app/backend/utils"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -229,7 +230,7 @@ func (a *AppService) updateSurvey(w http.ResponseWriter, r *http.Request, admin 
 	}
 	survey.Title = req.Title
 	survey.Intro = content.Intro
-	survey.Questions = content.Questions
+	survey.Questions = renewChangedQuestionIds(survey.Questions, content.Questions)
 	survey.BonusSfluv = content.BonusSfluv
 	if err := a.bot.db.UpdateSurvey(r.Context(), survey); err != nil {
 		a.logger.Logf("error updating survey %s: %s", survey.Id, err)
@@ -554,4 +555,29 @@ func (a *AppService) AdminReviewSurveyBonus(w http.ResponseWriter, r *http.Reque
 	}
 	a.resolveVolunteerEventAlert(r.Context(), "survey_bonus:"+survey.Id, "Bonus raise approved")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// renewChangedQuestionIds gives a question a new id when its type changed.
+//
+// Responses keep the questions they answered, and the CSV and averages line
+// answers up by question id. A question that kept its id across a type change
+// (a 1-5 rating turned into a short answer) would put ratings and text in one
+// column. As a new question it gets its own column; old answers stay with the
+// old one. Rewording a question, or editing a choice's options, keeps its id.
+func renewChangedQuestionIds(before, after []*structs.EventSurveyQuestion) []*structs.EventSurveyQuestion {
+	kinds := map[string]string{}
+	for _, q := range before {
+		kinds[q.Id] = q.Kind
+	}
+	used := map[string]bool{}
+	for _, q := range after {
+		if kind, ok := kinds[q.Id]; ok && kind != q.Kind {
+			q.Id = uuid.NewString()[:8]
+		}
+		for used[q.Id] {
+			q.Id = uuid.NewString()[:8]
+		}
+		used[q.Id] = true
+	}
+	return after
 }
