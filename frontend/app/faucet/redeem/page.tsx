@@ -42,6 +42,31 @@ const redeemWaitingText = (elapsedSeconds: number): string => {
   return "Still sending. This can take a few minutes when the network is busy. Keep this page open, or check your wallet later."
 }
 
+// A redeem usually answers in well under a second. The waiting note only shows
+// once it has taken longer than this, so a quick answer doesn't flash a line of
+// text for a frame or two on its way to the result.
+const redeemNoteDelayMs = 2000
+
+/**
+ * The spinner sits exactly where the app's own loading spinner does (the
+ * centre of the screen) and the words sit above and below it without moving
+ * it. The app-wide spinner shows first while the app loads; if this one were
+ * laid out differently, it jumped the moment the page took over.
+ */
+const RedeemingSpinner = ({ note }: { note: string | null }) => (
+  <div className="relative">
+    <h2 className="absolute bottom-full left-1/2 mb-6 -translate-x-1/2 whitespace-nowrap text-3xl font-bold text-black dark:text-white">
+      Redeeming...
+    </h2>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#eb6c6c]"></div>
+    {note && (
+      <p className="absolute top-full left-1/2 mt-6 w-72 -translate-x-1/2 text-center text-sm text-muted-foreground">
+        {note}
+      </p>
+    )}
+  </div>
+)
+
 const Page = () => {
   const missingPrimarySmartWalletMessage = "Your default wallet is still initializing. Please wait a few seconds and try again."
   const searchParams = useSearchParams();
@@ -616,15 +641,13 @@ const Page = () => {
           </div>
         </div>
         : !error ?
-        <div className="mx-auto max-w-md text-center space-y-6 justify-center items-center">
-          <h2 className="text-3xl font-bold text-black dark:text-white">Redeeming...</h2>
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#eb6c6c] m-auto"></div>
-          {redeemStartedAt && (
-            <p className="text-sm text-muted-foreground">
-              {redeemWaitingText(Math.max(0, (redeemClock - redeemStartedAt) / 1000))}
-            </p>
-          )}
-        </div>
+        <RedeemingSpinner
+          note={
+            redeemStartedAt && redeemClock - redeemStartedAt >= redeemNoteDelayMs
+              ? redeemWaitingText((redeemClock - redeemStartedAt) / 1000)
+              : null
+          }
+        />
         : error ?
         <div className="mx-auto w-full max-w-lg text-center">
           <h2 className="text-3xl font-bold text-black dark:text-white">
@@ -689,10 +712,7 @@ const Page = () => {
           )}
         </div>
         :
-        <div className="text-center space-y-6 justify-center items-center">
-          <h2 className="text-3xl font-bold text-black dark:text-white">Redeeming...</h2>
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#eb6c6c] m-auto"></div>
-        </div>
+        <RedeemingSpinner note={null} />
       }
     </div>
   )
