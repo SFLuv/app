@@ -59,6 +59,8 @@ interface SurveyEditorDialogProps {
   /** The survey to edit, or null to create one. */
   survey: LibrarySurvey | null
   onSaved: (survey: LibrarySurvey) => void
+  /** Admins: offer the "share with all affiliates" switch on SFLuv's own surveys. */
+  canShare?: boolean
 }
 
 /**
@@ -66,10 +68,13 @@ interface SurveyEditorDialogProps {
  * tabs and the event form's "+ New survey" shortcut. Messages are inline: this
  * app has no toast host mounted.
  */
-export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, onSaved }: SurveyEditorDialogProps) {
+export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, onSaved, canShare }: SurveyEditorDialogProps) {
   const { authFetch } = useApp()
   const [title, setTitle] = useState("")
   const [intro, setIntro] = useState("")
+  const [shared, setShared] = useState(false)
+  // Only SFLuv's own surveys can be shared, never an affiliate's.
+  const showShare = Boolean(canShare) && (survey === null || survey.organization_id === null)
   const [bonus, setBonus] = useState(String(DEFAULT_BONUS))
   const [questions, setQuestions] = useState<DraftQuestion[]>([])
   const [saving, setSaving] = useState(false)
@@ -81,11 +86,13 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
     if (survey) {
       setTitle(survey.title)
       setIntro(survey.intro)
+      setShared(survey.shared)
       setBonus(String(survey.bonus_sfluv))
       setQuestions(survey.questions.map(toDraft))
     } else {
       setTitle("")
       setIntro("")
+      setShared(false)
       setBonus(String(DEFAULT_BONUS))
       setQuestions(volunteerFeedbackTemplate())
     }
@@ -122,6 +129,7 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
           title: title.trim(),
           intro,
           bonus_sfluv: bonusNumber,
+          ...(showShare ? { shared } : {}),
           questions: questions.map((q) => ({
             id: q.id,
             kind: q.kind,
@@ -176,6 +184,18 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
             <span className="font-medium">Introduction (optional)</span>
             <Textarea rows={2} value={intro} maxLength={1000} onChange={(e) => setIntro(e.target.value)} />
           </label>
+          {showShare && (
+            <label className="flex items-start gap-2 rounded-md border p-3 text-sm">
+              <input type="checkbox" className="mt-0.5" checked={shared} onChange={(e) => setShared(e.target.checked)} />
+              <span>
+                <span className="font-medium">Share with all affiliates</span>
+                <span className="block text-xs text-muted-foreground">
+                  Every affiliate can attach it to their own events, but can&apos;t edit it. Each one sees only the
+                  responses from their own events; SFLuv sees them all.
+                </span>
+              </span>
+            </label>
+          )}
 
           <div className="space-y-3">
             {questions.map((q, i) => (

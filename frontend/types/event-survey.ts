@@ -80,6 +80,8 @@ export interface LibrarySurvey {
   questions: EventSurveyQuestion[]
   bonus_sfluv: number
   archived: boolean
+  /** An SFLuv survey every affiliate can attach to its own events (read only for them). */
+  shared: boolean
   /** A bonus raise an affiliate asked for, waiting on an admin. */
   pending_bonus_sfluv?: number | null
   created_at: number

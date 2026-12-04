@@ -40,6 +40,11 @@ func migrateSurveyLibrary(ctx context.Context, pools *MigrationPools) error {
 			ADD COLUMN IF NOT EXISTS pending_bonus_by TEXT,
 			ADD COLUMN IF NOT EXISTS pending_bonus_at TIMESTAMPTZ;
 
+		-- An SFLuv survey every affiliate can attach to its own events (read
+		-- only for them; each sees only its own events' responses).
+		ALTER TABLE surveys
+			ADD COLUMN IF NOT EXISTS shared BOOLEAN NOT NULL DEFAULT FALSE;
+
 		ALTER TABLE event_surveys
 			ADD COLUMN IF NOT EXISTS survey_id TEXT REFERENCES surveys(id);
 		ALTER TABLE event_surveys ALTER COLUMN questions DROP NOT NULL;

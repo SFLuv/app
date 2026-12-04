@@ -611,6 +611,20 @@ func (a *AppService) AffiliateUpdateVolunteerEvent(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// A survey in the edit must be the organization's own or one SFLuv shares.
+	if req.SurveyId != nil && strings.TrimSpace(*req.SurveyId) != "" {
+		allowed, err := a.affiliateMaySurvey(r.Context(), org.Id, strings.TrimSpace(*req.SurveyId))
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte("that survey isn't available to your organization"))
+			return
+		}
+	}
+
 	if row.ReviewStatus == structs.EventReviewPending {
 		if status, message := a.applyVolunteerEventEdit(r.Context(), eventId, &req); status != http.StatusOK {
 			w.WriteHeader(status)

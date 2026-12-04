@@ -79,6 +79,7 @@ export function SurveyPicker({ surveysBase, value, onChange, disabled }: SurveyP
             <SelectItem key={s.id} value={s.id}>
               {s.title}
               {s.bonus_sfluv > 0 ? ` (+${s.bonus_sfluv} SFLUV)` : ""}
+              {s.shared && !surveysBase.startsWith("/admin") ? " · from SFLuv" : ""}
             </SelectItem>
           ))}
           <SelectItem value={NEW}>+ New survey…</SelectItem>
@@ -95,6 +96,7 @@ export function SurveyPicker({ surveysBase, value, onChange, disabled }: SurveyP
         onOpenChange={setEditorOpen}
         surveysBase={surveysBase}
         survey={null}
+        canShare={surveysBase.startsWith("/admin")}
         onSaved={(saved) => {
           setSurveys((list) => [saved, ...list])
           onChange(saved.id, saved)

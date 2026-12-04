@@ -111,6 +111,7 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
       onOpenChange={setEditorOpen}
       surveysBase={surveysBase}
       survey={editing}
+      canShare={isAdmin}
       onSaved={(saved) => {
         void load()
         if (openSurvey?.id === saved.id) setOpenSurvey(saved)
@@ -129,6 +130,8 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
           </Button>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>{openSurvey.title}</CardTitle>
+            {/* A shared SFLuv survey is read-only for affiliates. */}
+            {(isAdmin || openSurvey.organization_id !== null) && (
             <div className="flex gap-2">
               <Button
                 size="sm"
@@ -146,6 +149,7 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
                 {openSurvey.archived ? "Restore" : "Archive"}
               </Button>
             </div>
+            )}
           </div>
           <CardDescription>
             {openSurvey.questions.length} question{openSurvey.questions.length === 1 ? "" : "s"}
@@ -261,6 +265,7 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
               </div>
               <div className="flex flex-wrap gap-1">
                 {isAdmin && <Badge variant="outline">{s.organization_name || (s.organization_id ? "Affiliate" : "SFLuv")}</Badge>}
+                {s.shared && <Badge variant="outline">{isAdmin ? "Shared with affiliates" : "From SFLuv"}</Badge>}
                 {s.bonus_sfluv > 0 && <Badge variant="secondary">+{s.bonus_sfluv} SFLUV</Badge>}
                 {s.pending_bonus_sfluv != null && <Badge variant="destructive">Bonus raise to +{s.pending_bonus_sfluv} pending</Badge>}
                 {s.archived && <Badge variant="outline">Archived</Badge>}

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,8 +34,34 @@ func sameOrg(a, b *int64) bool {
 	return *a == *b
 }
 
+// canSee: admins see every survey; an organization sees its own, plus SFLuv's
+// shared surveys (to attach to its events, and read its own responses).
 func (sc surveyScope) canSee(s *structs.Survey) bool {
+	return sc.canEdit(s) || (s.Shared && s.OrganizationId == nil)
+}
+
+// canEdit: a shared SFLuv survey is read-only for the organizations using it.
+func (sc surveyScope) canEdit(s *structs.Survey) bool {
 	return sc.admin || (sc.orgId != nil && sameOrg(s.OrganizationId, sc.orgId))
+}
+
+// eventFilter narrows events and responses to the caller's organization. Only
+// admins see every event a survey is on, which matters for a shared survey.
+func (sc surveyScope) eventFilter() *int64 {
+	if sc.admin {
+		return nil
+	}
+	return sc.orgId
+}
+
+// requireEdit answers 403 for a shared survey the caller can only read.
+func requireEdit(w http.ResponseWriter, sc surveyScope, s *structs.Survey) bool {
+	if sc.canEdit(s) {
+		return true
+	}
+	w.WriteHeader(http.StatusForbidden)
+	w.Write([]byte("this survey is shared by SFLuv, so only SFLuv can change it"))
+	return false
 }
 
 // surveyScopeFor resolves the caller. Affiliate routes pass admin=false: the
@@ -87,6 +114,15 @@ func (a *AppService) listSurveys(w http.ResponseWriter, r *http.Request, admin b
 		a.logger.Logf("error listing surveys: %s", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
+	}
+	if !sc.admin && sc.orgId != nil {
+		for _, s := range surveys {
+			if s.OrganizationId == nil {
+				if events, responses, err := a.bot.db.SurveyOrgCounts(r.Context(), s.Id, *sc.orgId); err == nil {
+					s.EventCount, s.ResponseCount = events, responses
+				}
+			}
+		}
 	}
 	if sc.admin {
 		names := map[int64]string{}
@@ -161,6 +197,7 @@ func (a *AppService) createSurvey(w http.ResponseWriter, r *http.Request, admin 
 	}
 	if sc.admin {
 		survey.OrganizationId = req.OrganizationId
+		survey.Shared = req.Shared != nil && *req.Shared && req.OrganizationId == nil
 	}
 	id, err := a.bot.db.CreateSurvey(r.Context(), survey)
 	if err != nil {
@@ -181,7 +218,8 @@ func (a *AppService) getSurvey(w http.ResponseWriter, r *http.Request, admin boo
 	if !ok {
 		return
 	}
-	events, err := a.bot.db.GetSurveyEvents(r.Context(), survey.Id)
+	a.scopeCounts(r.Context(), sc, survey)
+	events, err := a.bot.db.GetSurveyEvents(r.Context(), survey.Id, sc.eventFilter())
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
@@ -198,6 +236,9 @@ func (a *AppService) updateSurvey(w http.ResponseWriter, r *http.Request, admin 
 	}
 	survey, ok := a.loadScopedSurvey(w, r, sc)
 	if !ok {
+		return
+	}
+	if !requireEdit(w, sc, survey) {
 		return
 	}
 	req, content, ok := readSurveyRequest(w, r)
@@ -227,6 +268,9 @@ func (a *AppService) updateSurvey(w http.ResponseWriter, r *http.Request, admin 
 	}
 	if !bonusPending && survey.PendingBonusSfluv != nil {
 		_ = a.bot.db.SetSurveyPendingBonus(r.Context(), survey.Id, nil, sc.user)
+	}
+	if sc.admin && req.Shared != nil {
+		survey.Shared = *req.Shared && survey.OrganizationId == nil
 	}
 	survey.Title = req.Title
 	survey.Intro = content.Intro
@@ -263,6 +307,9 @@ func (a *AppService) archiveSurvey(w http.ResponseWriter, r *http.Request, admin
 	if !ok {
 		return
 	}
+	if !requireEdit(w, sc, survey) {
+		return
+	}
 	var req struct {
 		Archived bool `json:"archived"`
 	}
@@ -288,7 +335,8 @@ func (a *AppService) surveyResponses(w http.ResponseWriter, r *http.Request, adm
 		return
 	}
 	eventId := strings.TrimSpace(r.URL.Query().Get("event_id"))
-	rows, err := a.bot.db.GetSurveyResponses(r.Context(), survey.Id, eventId)
+	a.scopeCounts(r.Context(), sc, survey)
+	rows, err := a.bot.db.GetSurveyResponses(r.Context(), survey.Id, eventId, sc.eventFilter())
 	if err != nil {
 		a.logger.Logf("error loading responses for survey %s: %s", survey.Id, err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -580,4 +628,26 @@ func renewChangedQuestionIds(before, after []*structs.EventSurveyQuestion) []*st
 		used[q.Id] = true
 	}
 	return after
+}
+
+// scopeCounts shows an organization its own figures on a shared survey:
+// how many of its events use it, and how many of its volunteers answered.
+func (a *AppService) scopeCounts(ctx context.Context, sc surveyScope, survey *structs.Survey) {
+	if sc.admin || sc.orgId == nil || survey.OrganizationId != nil {
+		return
+	}
+	if events, responses, err := a.bot.db.SurveyOrgCounts(ctx, survey.Id, *sc.orgId); err == nil {
+		survey.EventCount, survey.ResponseCount = events, responses
+	}
+}
+
+// affiliateMaySurvey says whether an organization may put this survey on its
+// events: its own, or one SFLuv shares, and not archived.
+func (a *AppService) affiliateMaySurvey(ctx context.Context, orgId int64, surveyId string) (bool, error) {
+	survey, err := a.bot.db.GetSurvey(ctx, surveyId)
+	if err != nil || survey == nil {
+		return false, err
+	}
+	sc := surveyScope{orgId: &orgId}
+	return sc.canSee(survey) && !survey.Archived, nil
 }

@@ -114,6 +114,8 @@ type Survey struct {
 	Questions        []*EventSurveyQuestion `json:"questions"`
 	BonusSfluv       uint64                 `json:"bonus_sfluv"`
 	Archived         bool                   `json:"archived"`
+	// Shared: an SFLuv survey every affiliate can attach to its own events.
+	Shared bool `json:"shared"`
 	// A bonus raise an affiliate asked for, waiting on an admin.
 	PendingBonusSfluv *uint64 `json:"pending_bonus_sfluv,omitempty"`
 	CreatedAt         int64   `json:"created_at"`
@@ -129,6 +131,9 @@ type SurveyRequest struct {
 	BonusSfluv uint64                 `json:"bonus_sfluv"`
 	// Admin only: which organization the survey belongs to. Nil = SFLuv.
 	OrganizationId *int64 `json:"organization_id,omitempty"`
+	// Admin only, SFLuv's own surveys only: offer it to every affiliate.
+	// Nil leaves it as it is.
+	Shared *bool `json:"shared,omitempty"`
 }
 
 // SurveyEventUse is an event a survey is attached to.

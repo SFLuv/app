@@ -17,7 +17,7 @@ import (
 
 const surveyColumns = `
 	s.id, s.organization_id, s.owner, s.title, s.intro, s.questions, s.bonus_sfluv,
-	s.archived_at IS NOT NULL, s.pending_bonus_sfluv, s.created_at, s.updated_at,
+	s.archived_at IS NOT NULL, s.shared, s.pending_bonus_sfluv, s.created_at, s.updated_at,
 	(SELECT COUNT(*) FROM event_surveys es WHERE es.survey_id = s.id),
 	(SELECT COUNT(*) FROM event_survey_responses r WHERE r.survey_id = s.id)
 `
@@ -27,7 +27,7 @@ func scanSurvey(row pgx.Row) (*structs.Survey, error) {
 	var questions []byte
 	var created, updated time.Time
 	if err := row.Scan(&out.Id, &out.OrganizationId, &out.Owner, &out.Title, &out.Intro, &questions,
-		&out.BonusSfluv, &out.Archived, &out.PendingBonusSfluv, &created, &updated, &out.EventCount, &out.ResponseCount); err != nil {
+		&out.BonusSfluv, &out.Archived, &out.Shared, &out.PendingBonusSfluv, &created, &updated, &out.EventCount, &out.ResponseCount); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(questions, &out.Questions); err != nil {
@@ -48,11 +48,13 @@ func (s *BotDB) GetSurvey(ctx context.Context, id string) (*structs.Survey, erro
 }
 
 // ListSurveys lists library surveys, newest first. allOrgs lists every
-// survey (admins); otherwise only orgId's (nil = SFLuv's own).
+// survey (admins); otherwise orgId's own, plus SFLuv's shared surveys that are
+// not archived.
 func (s *BotDB) ListSurveys(ctx context.Context, allOrgs bool, orgId *int64, includeArchived bool) ([]*structs.Survey, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT `+surveyColumns+` FROM surveys s
-		WHERE ($1 OR s.organization_id IS NOT DISTINCT FROM $2)
+		WHERE ($1 OR s.organization_id IS NOT DISTINCT FROM $2
+				OR (s.shared AND s.organization_id IS NULL AND s.archived_at IS NULL))
 			AND ($3 OR s.archived_at IS NULL)
 		ORDER BY s.archived_at IS NOT NULL, s.updated_at DESC;
 	`, allOrgs, orgId, includeArchived)
@@ -78,9 +80,10 @@ func (s *BotDB) CreateSurvey(ctx context.Context, survey *structs.Survey) (strin
 	}
 	id := uuid.NewString()
 	if _, err := s.db.Exec(ctx, `
-		INSERT INTO surveys (id, organization_id, owner, title, intro, questions, bonus_sfluv)
-		VALUES ($1, $2, $3, $4, $5, $6, $7);
-	`, id, survey.OrganizationId, survey.Owner, survey.Title, survey.Intro, questions, survey.BonusSfluv); err != nil {
+		INSERT INTO surveys (id, organization_id, owner, title, intro, questions, bonus_sfluv, shared)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+	`, id, survey.OrganizationId, survey.Owner, survey.Title, survey.Intro, questions, survey.BonusSfluv,
+		survey.Shared && survey.OrganizationId == nil); err != nil {
 		return "", fmt.Errorf("error creating survey: %w", err)
 	}
 	return id, nil
@@ -94,9 +97,10 @@ func (s *BotDB) UpdateSurvey(ctx context.Context, survey *structs.Survey) error 
 	}
 	_, err = s.db.Exec(ctx, `
 		UPDATE surveys
-		SET title = $2, intro = $3, questions = $4, bonus_sfluv = $5, updated_at = NOW()
+		SET title = $2, intro = $3, questions = $4, bonus_sfluv = $5,
+			shared = $6 AND organization_id IS NULL, updated_at = NOW()
 		WHERE id = $1;
-	`, survey.Id, survey.Title, survey.Intro, questions, survey.BonusSfluv)
+	`, survey.Id, survey.Title, survey.Intro, questions, survey.BonusSfluv, survey.Shared)
 	return err
 }
 
@@ -131,16 +135,19 @@ func (s *BotDB) AttachSurvey(ctx context.Context, eventIds []string, surveyId st
 	return tx.Commit(ctx)
 }
 
-// GetSurveyEvents lists the events a survey is attached to, with response counts.
-func (s *BotDB) GetSurveyEvents(ctx context.Context, surveyId string) ([]structs.SurveyEventUse, error) {
+// GetSurveyEvents lists the events a survey is attached to, with response
+// counts. orgId narrows it to one organization's events (an affiliate looking
+// at a shared survey); nil lists them all.
+func (s *BotDB) GetSurveyEvents(ctx context.Context, surveyId string, orgId *int64) ([]structs.SurveyEventUse, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, COALESCE(e.title, ''), e.start_at,
 			(SELECT COUNT(*) FROM event_survey_responses r WHERE r.event_id = e.id)
 		FROM event_surveys es
 		JOIN events e ON e.id = es.event_id
 		WHERE es.survey_id = $1
+			AND ($2::BIGINT IS NULL OR NULLIF(e.organization_id, 0) = $2)
 		ORDER BY e.start_at DESC;
-	`, surveyId)
+	`, surveyId, orgId)
 	if err != nil {
 		return nil, fmt.Errorf("error loading survey events: %w", err)
 	}
@@ -157,13 +164,15 @@ func (s *BotDB) GetSurveyEvents(ctx context.Context, surveyId string) ([]structs
 }
 
 // GetSurveyResponses lists a survey's responses across its events, or for one
-// event when eventId is set.
-func (s *BotDB) GetSurveyResponses(ctx context.Context, surveyId string, eventId string) ([]*EventSurveyResponseRow, error) {
+// event when eventId is set. orgId narrows them to one organization's events.
+func (s *BotDB) GetSurveyResponses(ctx context.Context, surveyId string, eventId string, orgId *int64) ([]*EventSurveyResponseRow, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT `+surveyResponseColumns+` FROM event_survey_responses
 		WHERE survey_id = $1 AND ($2 = '' OR event_id = $2)
+			AND ($3::BIGINT IS NULL OR event_id IN (
+				SELECT id FROM events WHERE NULLIF(organization_id, 0) = $3))
 		ORDER BY submitted_at ASC, id ASC;
-	`, surveyId, eventId)
+	`, surveyId, eventId, orgId)
 	if err != nil {
 		return nil, fmt.Errorf("error loading survey responses: %w", err)
 	}
@@ -255,4 +264,18 @@ func (s *BotDB) ApproveSurveyPendingBonus(ctx context.Context, id string) (bool,
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// SurveyOrgCounts counts one organization's events that use a survey, and the
+// responses from them: what an affiliate is shown for a shared survey.
+func (s *BotDB) SurveyOrgCounts(ctx context.Context, surveyId string, orgId int64) (int, int, error) {
+	var events, responses int
+	err := s.db.QueryRow(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM event_surveys es JOIN events e ON e.id = es.event_id
+			 WHERE es.survey_id = $1 AND NULLIF(e.organization_id, 0) = $2),
+			(SELECT COUNT(*) FROM event_survey_responses r JOIN events e ON e.id = r.event_id
+			 WHERE r.survey_id = $1 AND NULLIF(e.organization_id, 0) = $2);
+	`, surveyId, orgId).Scan(&events, &responses)
+	return events, responses, err
 }
