@@ -155,6 +155,7 @@ const ADMIN_SECTIONS: Record<string, string[]> = {
   users: ["all", "improvers"],
   merchants: ["locations", "payouts"],
   workflows: ["workflows", "credential-types"],
+  events: ["events", "surveys"],
   infrastructure: ["balances", "protocol", "beta"],
 }
 
@@ -411,8 +412,6 @@ export default function AdminPage() {
   const [eventsCount, setEventsCount] = useState<number>(readQueryNumber("events_count", 10))
   const [eventsExpired, setEventsExpired] = useState<boolean>(readQueryBoolean("events_expired", false))
   const [editingVolunteerEvent, setEditingVolunteerEvent] = useState<ManagedVolunteerEvent | null>(null)
-  // The Events tab shows events or the survey library.
-  const [eventsView, setEventsView] = useState<"events" | "surveys">("events")
   const [eventsModalOpen, setEventsModalOpen] = useState<boolean>(false)
   const [eventDetailModalOpen, setEventDetailModalOpen] = useState<boolean>(false)
   const [deleteEventError, setDeleteEventError] = useState<string | undefined>(undefined)
@@ -5454,16 +5453,18 @@ export default function AdminPage() {
         </TabsContent>
 
         <TabsContent value="events" className="space-y-6">
-          <div className="flex gap-2">
-            <Button size="sm" variant={eventsView === "events" ? "default" : "outline"} onClick={() => setEventsView("events")}>
-              Events
-            </Button>
-            <Button size="sm" variant={eventsView === "surveys" ? "default" : "outline"} onClick={() => setEventsView("surveys")}>
-              Surveys
-            </Button>
-          </div>
-          {eventsView === "surveys" && <SurveysManager surveysBase="/admin/surveys" isAdmin />}
-          <div className={eventsView === "surveys" ? "hidden" : "space-y-6"}>
+          <Tabs value={sectionOf("events")} onValueChange={(value) => setSectionOf("events", value)} className="space-y-6">
+            <AdminSectionTabs
+              label="Event sections"
+              sections={[
+                { value: "events", label: "Events", badge: pendingEventCount },
+                { value: "surveys", label: "Surveys" },
+              ]}
+            />
+            <TabsContent value="surveys" className="mt-0 space-y-6">
+              <SurveysManager surveysBase="/admin/surveys" isAdmin />
+            </TabsContent>
+            <TabsContent value="events" className="mt-0 space-y-6">
           <VolunteerEventsManager
             basePath="/admin/volunteer-events"
             canReview
@@ -5530,7 +5531,8 @@ export default function AdminPage() {
             drainFaucetError={drainFaucetError}
             faucetBalance={faucetBalance === "-" ? undefined : String(faucetBalance)}
           />
-          </div>
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         <TabsContent value="qrcodes" className="space-y-6">

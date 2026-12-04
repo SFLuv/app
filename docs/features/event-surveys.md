@@ -1,6 +1,6 @@
 # Event surveys
 
-Status: built on branch `sanchezo/event-surveys` (app + mobile-app). Not merged, not deployed.
+Status: built on branch `sanchezo/crm-event-surveys` (app, on top of PJ's CRM branch) and `sanchezo/event-surveys` (mobile-app). Not merged, not deployed.
 
 Asked for by Beth and GLIDE (2026-12-03): quick participant feedback after a volunteer
 shift, paid with a small SFLUV bonus. First use: the GLIDE breakfast shifts.
@@ -29,7 +29,7 @@ An event's QR codes are single-use, one per person. The same printed code does t
 - Open until the event's QR codes expire (`COALESCE(qr_expires_at, expiration)`), closed if cancelled.
 - The bonus is paid from the faucet through `PayoutService.Pay` with source `event_survey`, so W-9
   tiers, escrow and refusal apply as for any reward. It is **not** reserved up front and not charged to
-  an affiliate's allocation (v1 default, to confirm).
+  an affiliate's allocation (superseded, see Funding below).
 - A bonus refused for want of a W-9, or that failed to send, is claimed by scanning again (the client
   resubmits; the stored answers are kept). Each attempt uses a new idempotency key
   (`survey:<event>:<user>:<attempt>`), because a refused ledger row would otherwise answer every retry
@@ -37,7 +37,7 @@ An event's QR codes are single-use, one per person. The same printed code does t
 - Recurring events: saving with "apply to later occurrences" writes the survey to every later
   occurrence, and the series generator copies it forward.
 
-## Data (migration 1.90, bot DB)
+## Data (migration 1.97, bot DB)
 
 - `event_surveys(event_id PK → events, intro, questions JSONB, bonus_sfluv, updated_by, …)`
 - `event_survey_responses(id, event_id → events, user_id, address, questions JSONB (snapshot),
@@ -78,11 +78,11 @@ Admin:
 6. W-9 blocked account → answers saved, bonus "not sent"; clear W-9 → rescan → bonus paid.
 7. Expired event → survey closed. Responses + CSV in admin.
 
-## v1.1: the Surveys library (branch `sanchezo/survey-library`, on top of v1)
+## The Surveys library
 
 Surveys become their own records. An event links to one survey, and one survey can sit on many events.
 
-- **Migration 1.91 (bot DB):** a `surveys` table (`organization_id` NULL = SFLuv's own), plus `event_surveys.survey_id` and `event_survey_responses.survey_id`. v1's per-event surveys are grouped (per series, identical content) into library surveys, keeping their question ids so old responses still line up. The per-event columns stay as a read fallback for one release.
+- **Migration 1.98 (bot DB):** a `surveys` table (`organization_id` NULL = SFLuv's own), plus `event_surveys.survey_id` and `event_survey_responses.survey_id`. the first per-event surveys are grouped (per series, identical content) into library surveys, keeping their question ids so old responses still line up. The per-event columns stay as a read fallback for one release.
 - **Who:** admins see and manage every survey (`/admin/surveys*`). An affiliate sees and manages only its organization's (`/affiliates/surveys*`) and attaches them only to its own events. An organization's survey can't go on another organization's event.
 - **Attaching:** `PUT {admin|affiliates}/volunteer-events/{id}/survey {survey_id|null, apply_to_series}`, from the event form's "Attach survey" dropdown (with "+ New survey") or the event's Survey button. `GET` on the same path returns the linked survey.
 - **Responses:** per event or across all of a survey's events, as JSON or CSV (`/surveys/{id}/responses[.csv]?event_id=`).
