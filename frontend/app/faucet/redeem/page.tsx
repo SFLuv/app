@@ -480,9 +480,13 @@ const Page = () => {
     }
   }, [clearLoginRedirectPending, isFinalErrorState, isWebWalletSessionReady, loginRedirectPending, shouldUseWebWalletFlow, success])
 
+  // Only once Privy has finished checking for a session: before that,
+  // `authenticated` is false even for someone signed in, and the download
+  // prompt flashed on every scan before switching to "Redeeming...".
   const showAppDownloadPrompt =
     shouldUseWebWalletFlow &&
     Boolean(code) &&
+    privyReady &&
     !authenticated &&
     !success &&
     error !== "Reward Held"
