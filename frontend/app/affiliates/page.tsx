@@ -5,6 +5,9 @@ import { Info } from "lucide-react"
 
 import { AddVolunteerEventModal, type VolunteerEventDraft } from "@/components/events/add-volunteer-event-modal"
 import { VolunteerEventsManager, type ManagedVolunteerEvent } from "@/components/events/volunteer-events-manager"
+import { SurveysManager } from "@/components/surveys/surveys-manager"
+import { AdminSectionTabs } from "@/components/admin/admin-section-tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
@@ -27,6 +30,8 @@ export default function AffiliatesPage() {
   const [requestModalOpen, setRequestModalOpen] = useState(false)
   const [editingEvent, setEditingEvent] = useState<ManagedVolunteerEvent | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  // Events or the organization's survey library.
+  const [view, setView] = useState<"events" | "surveys">("events")
 
   const requestEvent = async (draft: VolunteerEventDraft): Promise<string | null> => {
     try {
@@ -190,6 +195,7 @@ export default function AffiliatesPage() {
         discardPhoto={discardPhoto}
         unallocatedBalance={Number.MAX_SAFE_INTEGER}
         submitLabel="Submit changes"
+        surveysScope="/affiliates"
       />
 
       <AddVolunteerEventModal
@@ -202,16 +208,32 @@ export default function AffiliatesPage() {
         // against here; the faucet is verified by the admin at approval.
         unallocatedBalance={Number.MAX_SAFE_INTEGER}
         submitLabel="Submit request"
+        surveysScope="/affiliates"
       />
 
-      <VolunteerEventsManager
-        key={reloadKey}
-        basePath="/affiliates/volunteer-events"
-        canReview={false}
-        title="Your Organization's Events"
-        description="Requests awaiting review, plus approved events with their QR codes."
-        onEditEvent={(event) => setEditingEvent(event)}
-      />
+      {/* The same section tabs as the Admin Panel's Events tab. */}
+      <Tabs value={view} onValueChange={(value) => setView(value === "surveys" ? "surveys" : "events")} className="space-y-6">
+        <AdminSectionTabs
+          label="Event sections"
+          sections={[
+            { value: "events", label: "Events" },
+            { value: "surveys", label: "Surveys" },
+          ]}
+        />
+        <TabsContent value="events" className="mt-0">
+          <VolunteerEventsManager
+            key={reloadKey}
+            basePath="/affiliates/volunteer-events"
+            canReview={false}
+            title="Your Organization's Events"
+            description="Requests awaiting review, plus approved events with their QR codes."
+            onEditEvent={(event) => setEditingEvent(event)}
+          />
+        </TabsContent>
+        <TabsContent value="surveys" className="mt-0">
+          <SurveysManager surveysBase="/affiliates/surveys" isAdmin={false} />
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

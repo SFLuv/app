@@ -91,8 +91,9 @@ import {
   WorkflowSeriesClaimRevokeResult,
 } from "@/types/workflow"
 import { Event, EventsStatus } from "@/types/event"
-import { AddVolunteerEventModal, type VolunteerEventDraft } from "@/components/events/add-volunteer-event-modal"
+import { AddVolunteerEventModal, type VolunteerEventDraft, type WaiverOption } from "@/components/events/add-volunteer-event-modal"
 import { VolunteerEventsManager, type ManagedVolunteerEvent } from "@/components/events/volunteer-events-manager"
+import { SurveysManager } from "@/components/surveys/surveys-manager"
 import { DrainFaucetModal } from "@/components/events/drain-faucet-modal"
 import { OrganizationManagement } from "@/components/admin/organization-management"
 import { WorkflowDetailsModal } from "@/components/workflows/workflow-details-modal"
@@ -154,6 +155,7 @@ const ADMIN_SECTIONS: Record<string, string[]> = {
   users: ["all", "improvers"],
   merchants: ["locations", "payouts"],
   workflows: ["workflows", "credential-types"],
+  events: ["events", "surveys"],
   infrastructure: ["balances", "protocol", "beta"],
 }
 
@@ -2257,6 +2259,29 @@ export default function AdminPage() {
       void fetchW9Overview()
     }
   }, [status, user?.isAdmin])
+
+  // Waivers an event can require: open waivers from Website → Forms & waivers.
+  // Reloaded each time an event form opens, so a waiver opened a moment ago
+  // in another tab is there to pick.
+  const [waiverOptions, setWaiverOptions] = useState<WaiverOption[]>([])
+  const loadWaiverOptions = async () => {
+    try {
+      const res = await authFetch("/admin/site/forms")
+      if (!res.ok) return
+      const body = (await res.json()) as { forms?: { id: string; kind: string; status: string; title: string }[] }
+      setWaiverOptions(
+        (body.forms ?? [])
+          .filter((form) => form.kind === "waiver" && form.status === "open")
+          .map((form) => ({ id: form.id, title: form.title })),
+      )
+    } catch {
+      // The picker says there are none; nothing else depends on this.
+    }
+  }
+  useEffect(() => {
+    if (user?.isAdmin && (eventsModalOpen || editingVolunteerEvent !== null)) void loadWaiverOptions()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload on open only
+  }, [eventsModalOpen, editingVolunteerEvent?.id, user?.isAdmin])
 
   useEffect(() => {
       setPendingLocations(authedMapLocations.filter((location) => location.approval === null))
@@ -5428,6 +5453,18 @@ export default function AdminPage() {
         </TabsContent>
 
         <TabsContent value="events" className="space-y-6">
+          <Tabs value={sectionOf("events")} onValueChange={(value) => setSectionOf("events", value)} className="space-y-6">
+            <AdminSectionTabs
+              label="Event sections"
+              sections={[
+                { value: "events", label: "Events", badge: pendingEventCount },
+                { value: "surveys", label: "Surveys" },
+              ]}
+            />
+            <TabsContent value="surveys" className="mt-0 space-y-6">
+              <SurveysManager surveysBase="/admin/surveys" isAdmin />
+            </TabsContent>
+            <TabsContent value="events" className="mt-0 space-y-6">
           <VolunteerEventsManager
             basePath="/admin/volunteer-events"
             canReview
@@ -5473,6 +5510,8 @@ export default function AdminPage() {
             removeExistingPhoto={deleteEventPhoto}
             unallocatedBalance={unallocatedBalance !== undefined ? Number(unallocatedBalance) : 0}
             submitLabel="Save changes"
+            waiverOptions={waiverOptions}
+            surveysScope="/admin"
           />
 
           <AddVolunteerEventModal
@@ -5482,6 +5521,8 @@ export default function AdminPage() {
             stagePhoto={stageVolunteerEventPhoto}
             discardPhoto={discardVolunteerEventPhoto}
             unallocatedBalance={unallocatedBalance !== undefined ? Number(unallocatedBalance) : 0}
+            waiverOptions={waiverOptions}
+            surveysScope="/admin"
           />
           <DrainFaucetModal
             open={drainFaucetModalOpen}
@@ -5490,6 +5531,8 @@ export default function AdminPage() {
             drainFaucetError={drainFaucetError}
             faucetBalance={faucetBalance === "-" ? undefined : String(faucetBalance)}
           />
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         <TabsContent value="qrcodes" className="space-y-6">

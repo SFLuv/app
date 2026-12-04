@@ -259,6 +259,17 @@ func (a *AppService) AdminCreateVolunteerEvent(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// Admin-created events have no organization, so they are SFLuv's.
+	var waiverIds []string
+	if req.WaiverFormIds != nil {
+		waiverIds, errMsg = a.validateEventWaiverIds(r.Context(), *req.WaiverFormIds, req.SignupMode, nil)
+		if errMsg != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(errMsg))
+			return
+		}
+	}
+
 	// Approval is gated on the faucet being able to cover one occurrence:
 	// reward x participants. Without this an event could mint codes the faucet
 	// cannot honour, which surfaces as a failed redemption at the event itself.
@@ -330,6 +341,17 @@ func (a *AppService) AdminCreateVolunteerEvent(w http.ResponseWriter, r *http.Re
 		a.logger.Logf("error creating volunteer event: %s", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
+	}
+
+	if len(waiverIds) > 0 {
+		if err := a.bot.db.SetEventWaivers(r.Context(), []string{id}, waiverIds); err != nil {
+			// The event exists; say so plainly rather than fail the create
+			// and invite a duplicate.
+			a.logger.Logf("error attaching waivers to new event %s: %s", id, err)
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("the event was created but its waivers could not be attached; edit the event to add them"))
+			return
+		}
 	}
 
 	row, err := a.bot.db.GetPublicVolunteerEvent(r.Context(), id)
@@ -594,6 +616,7 @@ func (a *AppService) AdminCancelVolunteerEvent(w http.ResponseWriter, r *http.Re
 		go a.sendVolunteerEventCancellationEmails(row.Title, row.StartAt, emails)
 	}
 
+	a.syncWaiverTasksInBackground(eventId)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -725,6 +748,9 @@ func (a *AppService) GenerateRecurringVolunteerEvents(ctx context.Context) {
 		return
 	}
 
+	// Waiver to-dos for events that have since ended or been cancelled.
+	a.resolveFinishedEventWaiverTasks(ctx)
+
 	elapsed, err := a.bot.db.GetElapsedRecurringEventsNeedingSuccessor(ctx, 50)
 	if err != nil {
 		a.logger.Logf("error loading recurring events needing a successor: %s", err)
@@ -741,7 +767,7 @@ func (a *AppService) GenerateRecurringVolunteerEvents(ctx context.Context) {
 			continue
 		}
 
-		required := int64(row.Amount) * int64(row.MaxParticipants)
+		required := a.volunteerEventCost(ctx, row)
 		funded := a.volunteerFaucetCanCover(ctx, required)
 
 		successorId, err := a.bot.db.CreateRecurringSuccessor(ctx, row, startAt, endAt, funded)
@@ -776,7 +802,7 @@ func (a *AppService) retryUnfundedVolunteerEvents(ctx context.Context) {
 			return
 		}
 
-		required := int64(row.Amount) * int64(row.MaxParticipants)
+		required := a.volunteerEventCost(ctx, row)
 		if !a.volunteerFaucetCanCover(ctx, required) {
 			continue
 		}
@@ -851,8 +877,34 @@ func (a *AppService) applyVolunteerEventEdit(
 		return http.StatusInternalServerError, "could not load the event"
 	}
 
-	previousCost := int64(current.Amount) * int64(current.MaxParticipants)
-	newCost := int64(req.RewardAmountSfluv) * int64(req.MaxParticipants)
+	// A survey bonus on an affiliate's event is part of its cost (decided
+	// 2026-12-03); SFLuv's own events pay theirs from the faucet unreserved.
+	currentBonus, newBonus := uint64(0), uint64(0)
+	var survey *structs.Survey
+	if current.OrganizationId != nil {
+		currentBonus, _ = a.bot.db.EventSurveyBonus(ctx, eventId)
+		newBonus = currentBonus
+	}
+	if req.SurveyId != nil && strings.TrimSpace(*req.SurveyId) != "" {
+		survey, err = a.bot.db.GetSurvey(ctx, strings.TrimSpace(*req.SurveyId))
+		if err != nil {
+			return http.StatusInternalServerError, "could not load the survey"
+		}
+		if survey == nil || survey.Archived {
+			return http.StatusBadRequest, "the chosen survey is not available"
+		}
+		if survey.OrganizationId != nil && !sameOrg(survey.OrganizationId, current.OrganizationId) {
+			return http.StatusBadRequest, "the chosen survey belongs to another organization"
+		}
+		if current.OrganizationId != nil {
+			newBonus = survey.BonusSfluv
+		}
+	} else if req.SurveyId != nil {
+		newBonus = 0
+	}
+
+	previousCost := (int64(current.Amount) + int64(currentBonus)) * int64(current.MaxParticipants)
+	newCost := (int64(req.RewardAmountSfluv) + int64(newBonus)) * int64(req.MaxParticipants)
 	if delta := newCost - previousCost; delta > 0 && !a.volunteerFaucetCanCover(ctx, delta) {
 		return http.StatusBadRequest, fmt.Sprintf(
 			"not enough unallocated faucet balance: this edit needs %d more SFLUV", delta,
@@ -901,7 +953,35 @@ func (a *AppService) applyVolunteerEventEdit(
 		return http.StatusInternalServerError, "could not apply the edit"
 	}
 
+	if req.SurveyId != nil {
+		ids := []string{eventId}
+		if series, err := a.bot.db.SeriesEventIdsFrom(ctx, eventId); err == nil && len(series) > 0 {
+			ids = series
+		}
+		if survey != nil {
+			err = a.bot.db.AttachSurvey(ctx, ids, survey.Id, current.Owner)
+		} else {
+			err = a.bot.db.DeleteEventSurvey(ctx, ids)
+		}
+		if err != nil {
+			a.logger.Logf("error setting the survey on event %s: %s", eventId, err)
+			return http.StatusInternalServerError, "the event was saved but its survey could not be updated; try again"
+		}
+	}
+
 	return http.StatusOK, ""
+}
+
+// volunteerEventCost is what an event commits from the faucet: its reward per
+// participant, plus its survey bonus when an affiliate runs it.
+func (a *AppService) volunteerEventCost(ctx context.Context, row *db.VolunteerEventRow) int64 {
+	perPerson := int64(row.Amount)
+	if row.OrganizationId != nil && a.bot != nil {
+		if bonus, err := a.bot.db.EventSurveyBonus(ctx, row.Id); err == nil {
+			perPerson += int64(bonus)
+		}
+	}
+	return perPerson * int64(row.MaxParticipants)
 }
 
 // AdminUpdateVolunteerEvent applies an edit immediately — admins do not queue
@@ -923,10 +1003,41 @@ func (a *AppService) AdminUpdateVolunteerEvent(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// Waivers are checked against the edit as it will be: the signup mode it
+	// asks for, and the organizer the event already has.
+	var waiverIds []string
+	if current, err := a.bot.db.GetVolunteerEventForManagement(r.Context(), eventId); err == nil {
+		requested := a.currentEventWaiverIds(r.Context(), eventId)
+		if req.WaiverFormIds != nil {
+			requested = *req.WaiverFormIds
+		}
+		if req.WaiverFormIds != nil || (len(requested) > 0 && req.SignupMode != structs.SignupModeInternal) {
+			var errMsg string
+			waiverIds, errMsg = a.validateEventWaiverIds(r.Context(), requested, req.SignupMode, current.OrganizationId)
+			if errMsg != "" {
+				if req.WaiverFormIds == nil {
+					errMsg = "this event has waivers attached; remove them before changing how signups work"
+				}
+				w.WriteHeader(http.StatusBadRequest)
+				w.Write([]byte(errMsg))
+				return
+			}
+		}
+	}
+
 	if status, message := a.applyVolunteerEventEdit(r.Context(), eventId, req); status != http.StatusOK {
 		w.WriteHeader(status)
 		w.Write([]byte(message))
 		return
+	}
+
+	if req.WaiverFormIds != nil {
+		if err := a.applyEventWaivers(r.Context(), eventId, waiverIds); err != nil {
+			a.logger.Logf("error setting waivers on event %s: %s", eventId, err)
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("the event was saved but its waivers could not be updated; try saving again"))
+			return
+		}
 	}
 
 	w.WriteHeader(http.StatusNoContent)

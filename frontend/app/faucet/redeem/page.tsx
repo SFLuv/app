@@ -10,6 +10,7 @@ import { normalizeRedeemCode } from "@/lib/redeem-link";
 import { SFLUV_GOOGLE_PLAY_URL, SFLUV_IOS_APP_STORE_URL } from "@/lib/app-download-links";
 import { useApp } from "@/context/AppProvider";
 import { GetUserResponse, WalletResponse } from "@/types/server";
+import { EventSurveyView, surveyNeedsAction } from "@/types/event-survey";
 
 const normalizeReturnTo = (rawValue: string | null): string | null => {
   if (!rawValue) return null
@@ -41,6 +42,31 @@ const redeemWaitingText = (elapsedSeconds: number): string => {
   return "Still sending. This can take a few minutes when the network is busy. Keep this page open, or check your wallet later."
 }
 
+// A redeem usually answers in well under a second. The waiting note only shows
+// once it has taken longer than this, so a quick answer doesn't flash a line of
+// text for a frame or two on its way to the result.
+const redeemNoteDelayMs = 2000
+
+/**
+ * The spinner sits exactly where the app's own loading spinner does (the
+ * centre of the screen) and the words sit above and below it without moving
+ * it. The app-wide spinner shows first while the app loads; if this one were
+ * laid out differently, it jumped the moment the page took over.
+ */
+const RedeemingSpinner = ({ note }: { note: string | null }) => (
+  <div className="relative">
+    <h2 className="absolute bottom-full left-1/2 mb-6 -translate-x-1/2 whitespace-nowrap text-3xl font-bold text-black dark:text-white">
+      Redeeming...
+    </h2>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#eb6c6c]"></div>
+    {note && (
+      <p className="absolute top-full left-1/2 mt-6 w-72 -translate-x-1/2 text-center text-sm text-muted-foreground">
+        {note}
+      </p>
+    )}
+  </div>
+)
+
 const Page = () => {
   const missingPrimarySmartWalletMessage = "Your default wallet is still initializing. Please wait a few seconds and try again."
   const searchParams = useSearchParams();
@@ -50,6 +76,8 @@ const Page = () => {
 
   const [error, setError] = useState<string | null>();
   const [success, setSuccess] = useState<boolean>(false);
+  // An open survey on this code's event, offered after a successful redeem.
+  const [surveyOffer, setSurveyOffer] = useState<EventSurveyView | null>(null);
   const [w9Email, setW9Email] = useState<string | null>(null);
   const [redeemAccount, setRedeemAccount] = useState<string | null>(null)
   const [continueWithWebWalletRequested, setContinueWithWebWalletRequested] = useState<boolean>(false)
@@ -88,7 +116,7 @@ const Page = () => {
     error !== stillConfirmingState &&
     error !== codeBeingRedeemedState
   )
-  const shouldAutoRedirect = success || isFinalErrorState
+  const shouldAutoRedirect = (success && !surveyOffer) || isFinalErrorState
   const markLoginRedirectPending = useCallback(() => {
     setLoginRedirectPending(true)
     if (typeof window === "undefined") return
@@ -108,6 +136,19 @@ const Page = () => {
     }
     setLoginRedirectPending(false)
   }, [])
+  // The third scan: someone who already redeemed for this event scans again
+  // and gets its survey. Signed in only; null when there is none for them.
+  const lookupSurvey = async (): Promise<EventSurveyView | null> => {
+    if (!authenticated || !code) return null
+    try {
+      const res = await authFetch(`/event-surveys/by-code/${encodeURIComponent(code)}`)
+      if (!res.ok) return null
+      return (await res.json()) as EventSurveyView
+    } catch {
+      return null
+    }
+  }
+
   const sendBotRequest = async (address: string, overrideReturnTo?: string) => {
     // let verified = verifyAccountOwnership()
     //implement real verification
@@ -160,6 +201,13 @@ const Page = () => {
 
       if (res.status != 200) {
         let text = await res.text()
+        if (text === "code redeemed" || text === "user redeemed") {
+          const survey = await lookupSurvey()
+          if (survey && surveyNeedsAction(survey)) {
+            router.replace(`/survey/${encodeURIComponent(survey.event_id)}`)
+            return
+          }
+        }
         switch (text) {
         case "code not started":
           setError("Code not active yet.")
@@ -187,6 +235,8 @@ const Page = () => {
         return
       }
 
+      const survey = await lookupSurvey()
+      if (survey && survey.status === "open") setSurveyOffer(survey)
       setSuccess(true)
     } catch {
       // Timed out or lost the connection. The request may have reached the
@@ -455,9 +505,13 @@ const Page = () => {
     }
   }, [clearLoginRedirectPending, isFinalErrorState, isWebWalletSessionReady, loginRedirectPending, shouldUseWebWalletFlow, success])
 
+  // Only once Privy has finished checking for a session: before that,
+  // `authenticated` is false even for someone signed in, and the download
+  // prompt flashed on every scan before switching to "Redeeming...".
   const showAppDownloadPrompt =
     shouldUseWebWalletFlow &&
     Boolean(code) &&
+    privyReady &&
     !authenticated &&
     !success &&
     error !== "Reward Held"
@@ -500,6 +554,28 @@ const Page = () => {
           <h2 className="text-3xl font-bold text-black dark:text-white">
             Code redeemed!
           </h2>
+          {surveyOffer && (
+            <div className="mx-auto mt-6 max-w-sm space-y-3">
+              <p className="text-sm text-muted-foreground">
+                {surveyOffer.bonus_sfluv > 0
+                  ? `Tell us how it went and get ${surveyOffer.bonus_sfluv} more SFLUV. It takes a minute.`
+                  : "Tell us how it went. It takes a minute."}
+              </p>
+              <Button
+                className="w-full"
+                onClick={() => router.replace(`/survey/${encodeURIComponent(surveyOffer.event_id)}`)}
+              >
+                Take the survey{surveyOffer.bonus_sfluv > 0 ? ` (+${surveyOffer.bonus_sfluv} SFLUV)` : ""}
+              </Button>
+              <Button
+                variant="ghost"
+                className="w-full"
+                onClick={() => router.replace(successRedirectTo || returnTo || "/wallets")}
+              >
+                Not now
+              </Button>
+            </div>
+          )}
         </div>
         : showAppDownloadPrompt ?
         <div className="mx-auto w-full max-w-md text-center">
@@ -565,15 +641,13 @@ const Page = () => {
           </div>
         </div>
         : !error ?
-        <div className="mx-auto max-w-md text-center space-y-6 justify-center items-center">
-          <h2 className="text-3xl font-bold text-black dark:text-white">Redeeming...</h2>
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#eb6c6c] m-auto"></div>
-          {redeemStartedAt && (
-            <p className="text-sm text-muted-foreground">
-              {redeemWaitingText(Math.max(0, (redeemClock - redeemStartedAt) / 1000))}
-            </p>
-          )}
-        </div>
+        <RedeemingSpinner
+          note={
+            redeemStartedAt && redeemClock - redeemStartedAt >= redeemNoteDelayMs
+              ? redeemWaitingText((redeemClock - redeemStartedAt) / 1000)
+              : null
+          }
+        />
         : error ?
         <div className="mx-auto w-full max-w-lg text-center">
           <h2 className="text-3xl font-bold text-black dark:text-white">
@@ -638,10 +712,7 @@ const Page = () => {
           )}
         </div>
         :
-        <div className="text-center space-y-6 justify-center items-center">
-          <h2 className="text-3xl font-bold text-black dark:text-white">Redeeming...</h2>
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#eb6c6c] m-auto"></div>
-        </div>
+        <RedeemingSpinner note={null} />
       }
     </div>
   )

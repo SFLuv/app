@@ -4,8 +4,9 @@ Lets non-technical staff change parts of sfluv.org from their own page in the
 app (app.sfluv.org → **Website** in the sidebar) with no code push, and lets the public
 sign electronic forms and waivers on the site.
 
-Status: built on branch `sanchezo/website-cms` (this repo) and
-`feat/forms-and-site-editing` (SFLuv/webpage). **Not merged, not deployed.**
+Status: merged and live since 2026-10-10 (app.sfluv.org → Website, sfluv.org).
+Waivers can also be required at volunteer event signup: see
+[event-waivers.md](event-waivers.md).
 
 ## Decisions
 

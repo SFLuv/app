@@ -351,6 +351,10 @@ func AddVolunteerEventRoutes(r *chi.Mux, s *handlers.BotService) {
 	r.Get("/volunteer-events/organizers", s.GetVolunteerEventOrganizers)
 	r.Get("/volunteer-events/photos/{photo_id}", s.GetVolunteerEventPhoto)
 	r.Get("/volunteer-events/{id}", s.GetVolunteerEvent)
+	// The full text of the waivers an event requires, for the signup flow.
+	r.Get("/volunteer-events/{id}/waivers", s.GetVolunteerEventWaivers)
+	// Someone already signed up signing waivers the event asks for since.
+	r.Post("/volunteer-events/{id}/waivers/sign", withAuth(s.SignVolunteerEventWaivers))
 	r.Get("/organizers/{id}/logo", s.GetOrganizerLogo)
 
 	// One signup path for both clients: auth is optional. Authenticated callers
@@ -358,6 +362,12 @@ func AddVolunteerEventRoutes(r *chi.Mux, s *handlers.BotService) {
 	r.Post("/volunteer-events/{id}/signup", s.SignUpForVolunteerEvent)
 	r.Delete("/volunteer-events/{id}/signup", withAuth(s.CancelVolunteerEventSignup))
 	r.Get("/volunteer-events/mine", withAuth(s.GetMyVolunteerEvents))
+
+	// Event surveys: the third scan of an event's QR code. Signed in only, and
+	// matched to the person by their own wallets. See docs/features/event-surveys.md.
+	r.Get("/event-surveys/by-code/{code}", withAuth(s.GetEventSurveyByCode))
+	r.Get("/event-surveys/{event_id}", withAuth(s.GetEventSurvey))
+	r.Post("/event-surveys/{event_id}/responses", withAuth(s.SubmitEventSurvey))
 }
 
 // AddVolunteerListRoutes mounts the volunteer email list token flows and the
@@ -376,6 +386,10 @@ func AddVolunteerListRoutes(r *chi.Mux, a *handlers.AppService) {
 	// POST — same prefetch-safety rule as the email-list tokens.
 	r.Get("/volunteer-events/signup/confirm", a.GetVolunteerSignupConfirmState)
 	r.Post("/volunteer-events/signup/confirm", a.PostVolunteerSignupConfirm)
+
+	// A waiver reminder link: read-only GET, signing POST.
+	r.Get("/volunteer-events/signup/waivers", a.GetSignupWaiversState)
+	r.Post("/volunteer-events/signup/waivers", a.PostSignupWaivers)
 
 	r.Get("/volunteer-email-list/confirm", a.GetVolunteerListTokenState)
 	r.Post("/volunteer-email-list/confirm", a.PostVolunteerListTokenAction)
@@ -400,6 +414,14 @@ func AddBotRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppService) {
 	r.Delete("/events/{event}", withAdmin(s.DeleteEvent, a))
 	r.Get("/events", withAdmin(s.GetEvents, a))
 	r.Post("/redeem", s.Redeem)
+
+	// Event surveys, admin side: attach/replace/remove, and the responses.
+	r.Get("/admin/volunteer-events/{id}/survey", withAdmin(a.AdminGetEventSurveyLink, a))
+	// v1.1: an event links to a library survey ({survey_id, apply_to_series}).
+	r.Put("/admin/volunteer-events/{id}/survey", withAdmin(a.AdminAttachEventSurvey, a))
+	r.Delete("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminDeleteEventSurvey, a))
+	r.Get("/admin/volunteer-events/{id}/survey/responses", withAdmin(s.AdminGetEventSurveyResponses, a))
+	r.Get("/admin/volunteer-events/{id}/survey/responses.csv", withAdmin(s.AdminDownloadEventSurveyResponses, a))
 	r.Post("/drain", withAdmin(s.Drain, a))
 	r.Get("/balance", withAdmin(s.RemainingBalance, a))
 	r.Get("/faucet/balance", withAdmin(s.FaucetBalance, a))
@@ -459,12 +481,26 @@ func AddAdminRoutes(r *chi.Mux, s *handlers.AppService) {
 	r.Get("/admin/volunteer-events/{id}/codes", withAdmin(s.AdminGetVolunteerEventCodes, s))
 	r.Post("/admin/volunteer-events/{id}/cancel", withAdmin(s.AdminCancelVolunteerEvent, s))
 	r.Post("/admin/volunteer-events/{id}/blast", withAdmin(s.AdminSendEventBlast, s))
+	// Who is signed up and which required waivers each has signed; and an
+	// email to everyone still missing one. See docs/features/event-waivers.md.
+	r.Get("/admin/volunteer-events/{id}/signups", withAdmin(s.AdminGetVolunteerEventRoster, s))
+	r.Post("/admin/volunteer-events/{id}/waivers/remind", withAdmin(s.AdminRemindVolunteerWaivers, s))
 	r.Post("/admin/volunteer-events/{id}/blast/preview", withAdmin(s.PreviewEventBlast, s))
 	r.Post("/admin/volunteer-events/{id}/blast/images", withAdmin(s.UploadEventBlastImage, s))
 	r.Post("/admin/volunteer-events/{id}/photos", withAdmin(s.AdminUploadVolunteerEventPhoto, s))
 	r.Delete("/admin/volunteer-events/photos/{photo_id}", withAdmin(s.AdminDeleteVolunteerEventPhoto, s))
 
 	// Partner carousel shown on the public marketing site.
+	// The survey library: every organization's surveys, and SFLuv's own.
+	r.Get("/admin/surveys", withAdmin(s.AdminListSurveys, s))
+	r.Post("/admin/surveys", withAdmin(s.AdminCreateSurvey, s))
+	r.Get("/admin/surveys/{id}", withAdmin(s.AdminGetSurvey, s))
+	r.Put("/admin/surveys/{id}", withAdmin(s.AdminUpdateSurvey, s))
+	r.Post("/admin/surveys/{id}/archive", withAdmin(s.AdminArchiveSurvey, s))
+	r.Post("/admin/surveys/{id}/bonus-review", withAdmin(s.AdminReviewSurveyBonus, s))
+	r.Get("/admin/surveys/{id}/responses", withAdmin(s.AdminSurveyResponses, s))
+	r.Get("/admin/surveys/{id}/responses.csv", withAdmin(s.AdminSurveyResponsesCSV, s))
+
 	r.Get("/admin/partners", withAdmin(s.AdminGetPartners, s))
 	r.Post("/admin/partners", withAdmin(s.AdminCreatePartner, s))
 	r.Put("/admin/partners/order", withAdmin(s.AdminReorderPartners, s))
@@ -497,6 +533,17 @@ func AddAffiliateRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppServi
 	r.Post("/affiliates/volunteer-events/{id}/blast", withCapability(structs.CapAffiliateVolunteersMsg, a.AffiliateSendEventBlast, a))
 	r.Post("/affiliates/volunteer-events/{id}/blast/preview", withCapability(structs.CapAffiliateVolunteersMsg, a.PreviewEventBlast, a))
 	r.Post("/affiliates/volunteer-events/{id}/blast/images", withCapability(structs.CapAffiliateVolunteersMsg, a.UploadEventBlastImage, a))
+
+	// The survey library, scoped to the affiliate's organization.
+	r.Get("/affiliates/surveys", withCapability(structs.CapAffiliateEventsView, a.AffiliateListSurveys, a))
+	r.Post("/affiliates/surveys", withCapability(structs.CapAffiliateEventsManage, a.AffiliateCreateSurvey, a))
+	r.Get("/affiliates/surveys/{id}", withCapability(structs.CapAffiliateEventsView, a.AffiliateGetSurvey, a))
+	r.Put("/affiliates/surveys/{id}", withCapability(structs.CapAffiliateEventsManage, a.AffiliateUpdateSurvey, a))
+	r.Post("/affiliates/surveys/{id}/archive", withCapability(structs.CapAffiliateEventsManage, a.AffiliateArchiveSurvey, a))
+	r.Get("/affiliates/surveys/{id}/responses", withCapability(structs.CapAffiliateEventsView, a.AffiliateSurveyResponses, a))
+	r.Get("/affiliates/surveys/{id}/responses.csv", withCapability(structs.CapAffiliateEventsView, a.AffiliateSurveyResponsesCSV, a))
+	r.Get("/affiliates/volunteer-events/{id}/survey", withCapability(structs.CapAffiliateEventsView, a.AffiliateGetEventSurveyLink, a))
+	r.Put("/affiliates/volunteer-events/{id}/survey", withCapability(structs.CapAffiliateEventsManage, a.AffiliateAttachEventSurvey, a))
 
 	r.Get("/affiliates/{user_id}", withCapability(structs.CapAffiliateEventsView, a.GetAffiliate, a))
 }

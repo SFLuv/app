@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { AlertTriangle, ImageIcon, Loader2, Upload, X } from "lucide-react"
+import { AlertTriangle, ChevronDown, ImageIcon, Loader2, Search, Upload, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -15,10 +15,12 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Label } from "@/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { useApp } from "@/context/AppProvider"
 import { cn } from "@/lib/utils"
+import { SurveyPicker } from "@/components/surveys/survey-picker"
 
 const MAX_PHOTOS = 6
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024
@@ -54,6 +56,23 @@ export interface VolunteerEventDraft {
   }
   /** Cover photos already staged. The server attaches them as it inserts. */
   photo_ids?: string[]
+  /**
+   * Waivers a volunteer must sign to sign up, in order. Admin only, and only
+   * sent when the waiver picker is shown; omitted leaves them unchanged.
+   */
+  waiver_form_ids?: string[]
+  /**
+   * The library survey to attach on an edit ("" removes it). Omitted leaves it
+   * unchanged. On an affiliate's approved event it waits for approval with the
+   * rest of the edit.
+   */
+  survey_id?: string
+}
+
+/** A waiver that can be attached: open on the public Forms & waivers page. */
+export interface WaiverOption {
+  id: string
+  title: string
 }
 
 interface AddVolunteerEventModalProps {
@@ -83,6 +102,16 @@ interface AddVolunteerEventModalProps {
    * those photos are shown but cannot be removed from this form.
    */
   removeExistingPhoto?: (photoId: string) => Promise<void>
+  /**
+   * Open waivers from Forms & waivers. Passing this (admins only) shows the
+   * waiver picker; affiliates never see it.
+   */
+  waiverOptions?: WaiverOption[]
+  /**
+   * "/admin" or "/affiliates": shows the "Attach survey" picker, drawing on
+   * that caller's survey library. Omit to hide it.
+   */
+  surveysScope?: "/admin" | "/affiliates"
 }
 
 /**
@@ -126,6 +155,10 @@ export interface EditableVolunteerEvent {
   } | null
   /** Photos the event already has, shown so the editor knows what is there. */
   cover_photos?: { id: string; url: string; position: number }[]
+  /** Who hosts it. Waivers can only go on events SFLuv hosts. */
+  organizer?: { type?: string }
+  /** Waivers attached now, so the picker starts from them. */
+  waivers?: { form_id: string; title: string }[]
 }
 
 /**
@@ -180,8 +213,14 @@ export function AddVolunteerEventModal({
   submitLabel = "Create event",
   editEvent,
   removeExistingPhoto,
+  waiverOptions,
+  surveysScope,
 }: AddVolunteerEventModalProps) {
-  const { user } = useApp()
+  const { user, authFetch } = useApp()
+  // The library survey on the event, and what it was when the form opened:
+  // only a change is saved, after the event itself.
+  const [surveyId, setSurveyId] = useState("")
+  const [initialSurveyId, setInitialSurveyId] = useState("")
   // Shown read-only so the organizer can see their identity is recorded
   // alongside the event, without implying it is theirs to change.
   const createdBy = [user?.name, user?.contact_email].filter(Boolean).join(" · ")
@@ -196,6 +235,14 @@ export function AddVolunteerEventModal({
   const [signupMode, setSignupMode] = useState<"none" | "external" | "internal">("internal")
   const [visibility, setVisibility] = useState<"public" | "unlisted">("public")
   const [signupUrl, setSignupUrl] = useState("")
+  const [waiverIds, setWaiverIds] = useState<string[]>([])
+  // What the event had when the form opened. The list is only sent when it
+  // changes, so an edit to something else never touches the waivers (a closed
+  // waiver stays attached, and comes back into force if it is reopened).
+  const [initialWaiverIds, setInitialWaiverIds] = useState<string[]>([])
+  // Admins only, and only on events SFLuv hosts: a partner's event keeps the
+  // partner's own paperwork.
+  const canAttachWaivers = waiverOptions !== undefined && editEvent?.organizer?.type !== "affiliate"
   const [frequency, setFrequency] = useState<"none" | "daily" | "weekly" | "monthly">("none")
   const [monthlyMode, setMonthlyMode] = useState<"day_of_month" | "day_of_week">("day_of_month")
   const [weekOfMonth, setWeekOfMonth] = useState(1)
@@ -256,6 +303,25 @@ export function AddVolunteerEventModal({
     const mode = editEvent.signup?.mode
     setSignupMode(mode === "none" || mode === "external" ? mode : "internal")
     setSignupUrl(editEvent.signup?.url ?? "")
+    const attachedIds = (editEvent.waivers ?? []).map((waiver) => waiver.form_id)
+    setWaiverIds(attachedIds)
+    setInitialWaiverIds(attachedIds)
+
+    if (surveysScope) {
+      setSurveyId("")
+      setInitialSurveyId("")
+      void (async () => {
+        try {
+          const res = await authFetch(`${surveysScope}/volunteer-events/${encodeURIComponent(editEvent.id)}/survey`)
+          if (!res.ok) return
+          const body = (await res.json()) as { survey: { id: string } | null }
+          setSurveyId(body.survey?.id ?? "")
+          setInitialSurveyId(body.survey?.id ?? "")
+        } catch {
+          // Leaves the picker on "No survey"; an unchanged picker saves nothing.
+        }
+      })()
+    }
 
     const rule = editEvent.recurrence
     const ruleFrequency = rule?.frequency
@@ -288,6 +354,10 @@ export function AddVolunteerEventModal({
     setSignupMode("internal")
     setVisibility("public")
     setSignupUrl("")
+    setWaiverIds([])
+    setInitialWaiverIds([])
+    setSurveyId("")
+    setInitialSurveyId("")
     setFrequency("none")
     setMonthlyMode("day_of_month")
     setWeekOfMonth(1)
@@ -463,6 +533,10 @@ export function AddVolunteerEventModal({
       signup_mode: signupMode,
       visibility,
       ...(signupMode === "external" ? { signup_url: signupUrl.trim() } : {}),
+      // Waivers only gate sign-ups managed here, so any other mode clears them.
+      ...(canAttachWaivers && (signupMode !== "internal" || waiverIds.join() !== initialWaiverIds.join())
+        ? { waiver_form_ids: signupMode === "internal" ? waiverIds : [] }
+        : {}),
       ...(useCustomCutoff
         ? {
             qr_live_offset_hours: Number(qrLiveOffsetHours),
@@ -526,10 +600,33 @@ export function AddVolunteerEventModal({
        * being refused.
        */
       try {
-        const eventId = await createEvent({ ...draft, photo_ids: collectPhotoIds() })
+        const surveyChanged = Boolean(surveysScope) && surveyId !== initialSurveyId
+        const eventId = await createEvent({
+          ...draft,
+          photo_ids: collectPhotoIds(),
+          ...(editEvent && surveyChanged ? { survey_id: surveyId } : {}),
+        })
         if (!eventId) {
           setError("Could not submit the event. Please try again.")
           return
+        }
+        // The survey is attached after the event exists. The event is saved
+        // either way, so a failure here is reported, not retried by resubmitting
+        // (which would create the event twice).
+        if (!editEvent && surveyChanged) {
+          try {
+            const res = await authFetch(`${surveysScope}/volunteer-events/${encodeURIComponent(eventId)}/survey`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ survey_id: surveyId || null, apply_to_series: true }),
+            })
+            if (!res.ok) {
+              const text = (await res.text()).trim()
+              window.alert(`The event was saved, but the survey wasn't attached: ${text || "unknown error"}. Use the event's Survey button to try again.`)
+            }
+          } catch {
+            window.alert("The event was saved, but the survey wasn't attached. Use the event's Survey button to try again.")
+          }
         }
       } catch (createError) {
         setError(
@@ -903,6 +1000,30 @@ export function AddVolunteerEventModal({
             )}
           </div>
 
+          {canAttachWaivers && (
+            <WaiverPicker
+              options={waiverOptions ?? []}
+              selected={waiverIds}
+              onChange={setWaiverIds}
+              signupMode={signupMode}
+            />
+          )}
+
+          {surveysScope && (
+            <div className="space-y-1.5">
+              <Label>Attach survey</Label>
+              <SurveyPicker
+                surveysBase={`${surveysScope}/surveys`}
+                value={surveyId}
+                onChange={(id) => setSurveyId(id)}
+                disabled={submitting}
+              />
+              <p className="text-xs text-muted-foreground">
+                Participants are offered it after redeeming their QR code, and again when they rescan it.
+              </p>
+            </div>
+          )}
+
           {error !== "" && <p className="text-sm text-destructive">{error}</p>}
         </div>
 
@@ -917,5 +1038,130 @@ export function AddVolunteerEventModal({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * Picks the waivers a volunteer must sign to sign up: the chosen ones as chips,
+ * and a searchable dropdown to add more, so it stays usable with many waivers.
+ * Only open waivers can be attached: every event waiver is also readable on
+ * the public Forms page.
+ */
+function WaiverPicker({
+  options,
+  selected,
+  onChange,
+  signupMode,
+}: {
+  options: WaiverOption[]
+  selected: string[]
+  onChange: (ids: string[]) => void
+  signupMode: "none" | "external" | "internal"
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+
+  if (signupMode !== "internal") {
+    return selected.length > 0 ? (
+      <p className="text-xs text-muted-foreground">
+        Waivers only apply to sign-ups managed in SFLuv, so saving with this sign-up option removes them.
+      </p>
+    ) : null
+  }
+
+  const titleOf = (id: string) => options.find((option) => option.id === id)?.title ?? "Closed waiver"
+  const needle = query.trim().toLowerCase()
+  const matches = options.filter(
+    (option) => !selected.includes(option.id) && (needle === "" || option.title.toLowerCase().includes(needle)),
+  )
+  const add = (id: string) => {
+    onChange([...selected, id])
+    setQuery("")
+  }
+
+  return (
+    <div className="space-y-2">
+      <Label className="flex items-center gap-1">
+        Waivers to sign
+        <InfoTip>
+          Volunteers sign each of these as part of signing up, unless they have already signed it. Only
+          waivers that are open in Website → Forms &amp; waivers can be attached.
+        </InfoTip>
+      </Label>
+
+      {selected.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {selected.map((id) => (
+            <span
+              key={id}
+              className="inline-flex items-center gap-1 rounded-full border bg-muted px-3 py-1 text-sm"
+            >
+              {titleOf(id)}
+              <button
+                type="button"
+                className="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                aria-label={`Remove ${titleOf(id)}`}
+                onClick={() => onChange(selected.filter((x) => x !== id))}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {options.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No open waivers yet. Create and open one in Website → Forms &amp; waivers first.
+        </p>
+      ) : (
+        <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery("") }}>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="outline" className="w-full justify-between font-normal">
+              <span className="text-muted-foreground">
+                {selected.length === 0 ? "Add a waiver…" : "Add another waiver…"}
+              </span>
+              <ChevronDown className="h-4 w-4 opacity-60" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-[--radix-popover-trigger-width] p-2" align="start">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    if (matches[0]) add(matches[0].id)
+                  }
+                }}
+                placeholder="Search waivers"
+                className="pl-8"
+              />
+            </div>
+            <div className="mt-2 max-h-60 overflow-y-auto">
+              {matches.length === 0 ? (
+                <p className="px-2 py-3 text-sm text-muted-foreground">
+                  {needle ? "No open waiver matches that." : "Every open waiver is already attached."}
+                </p>
+              ) : (
+                matches.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className="block w-full rounded-md px-2 py-2 text-left text-sm hover:bg-muted"
+                    onClick={() => add(option.id)}
+                  >
+                    {option.title}
+                  </button>
+                ))
+              )}
+            </div>
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
   )
 }

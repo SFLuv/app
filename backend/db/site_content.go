@@ -471,7 +471,7 @@ func (a *AppDB) GetSiteFormSummaryBySlug(ctx context.Context, slug string) (*str
 func scanSiteFormVersion(row pgx.Row) (*structs.SiteFormVersion, error) {
 	v := &structs.SiteFormVersion{}
 	var config []byte
-	if err := row.Scan(&v.Version, &v.Title, &v.Summary, &v.Body, &config, &v.SavedAt, &v.SavedBy); err != nil {
+	if err := row.Scan(&v.Version, &v.Title, &v.Summary, &v.Body, &config, &v.RequiresResign, &v.SavedAt, &v.SavedBy); err != nil {
 		return nil, err
 	}
 	v.Config = parseSiteFormConfig(config)
@@ -479,7 +479,7 @@ func scanSiteFormVersion(row pgx.Row) (*structs.SiteFormVersion, error) {
 }
 
 const siteFormVersionColumns = `
-	v.version, v.title, v.summary, v.body, v.config, v.saved_at, ` + displayUser
+	v.version, v.title, v.summary, v.body, v.config, v.requires_resign, v.saved_at, ` + displayUser
 
 func (a *AppDB) GetSiteFormVersion(ctx context.Context, formId string, version int) (*structs.SiteFormVersion, error) {
 	v, err := scanSiteFormVersion(a.db.QueryRow(ctx, `
@@ -592,9 +592,9 @@ func (a *AppDB) AddSiteFormVersion(ctx context.Context, formId string, req *stru
 
 	next := current + 1
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO site_form_versions (form_id, version, title, summary, body, config, saved_by)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7);
-	`, formId, next, req.Title, req.Summary, req.Body, config, userId); err != nil {
+		INSERT INTO site_form_versions (form_id, version, title, summary, body, config, saved_by, requires_resign)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8);
+	`, formId, next, req.Title, req.Summary, req.Body, config, userId, req.RequiresResign); err != nil {
 		return 0, false, fmt.Errorf("error adding form version: %s", err)
 	}
 	if _, err := tx.Exec(ctx, `
@@ -643,6 +643,20 @@ type SiteSignatureInsert struct {
 	TextSHA256           string
 	ClientIP             string
 	UserAgent            string
+
+	// Set when the signature is made as part of an event signup (or its
+	// reminder link), so a later signup can tell who has already signed.
+	UserId      *string
+	SignerEmail string
+	EventId     string
+	SignupId    string
+}
+
+func nullIfEmpty(value string) any {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	return value
 }
 
 func (a *AppDB) CreateSiteFormSignature(ctx context.Context, s *SiteSignatureInsert) (string, int64, error) {
@@ -652,12 +666,14 @@ func (a *AppDB) CreateSiteFormSignature(ctx context.Context, s *SiteSignatureIns
 		INSERT INTO site_form_signatures (
 			id, form_id, version, signer_name, contact, answers, is_minor,
 			guardian_name, guardian_relationship, signature_png, guardian_signature_png,
-			esign_consent, text_sha256, client_ip, user_agent
-		) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+			esign_consent, text_sha256, client_ip, user_agent,
+			user_id, signer_email, event_id, signup_id
+		) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 		RETURNING signed_at;
 	`, id, s.FormId, s.Version, s.SignerName, s.Contact, s.Answers, s.IsMinor,
 		s.GuardianName, s.GuardianRelationship, s.SignaturePNG, s.GuardianSignaturePNG,
-		s.EsignConsent, s.TextSHA256, s.ClientIP, s.UserAgent).Scan(&signedAt)
+		s.EsignConsent, s.TextSHA256, s.ClientIP, s.UserAgent,
+		s.UserId, nullIfEmpty(strings.ToLower(strings.TrimSpace(s.SignerEmail))), nullIfEmpty(s.EventId), nullIfEmpty(s.SignupId)).Scan(&signedAt)
 	if err != nil {
 		return "", 0, fmt.Errorf("error recording signature: %s", err)
 	}

@@ -133,6 +133,9 @@ type VolunteerEventViewer struct {
 	SignedUp bool    `json:"signed_up"`
 	SignupId *string `json:"signup_id"`
 	Redeemed bool    `json:"redeemed"`
+	// Attached waivers this viewer still has to sign before signing up. Empty
+	// when there are none or they have signed them all.
+	WaiversOutstanding []string `json:"waivers_outstanding"`
 }
 
 // Who can find an event.
@@ -178,6 +181,11 @@ type VolunteerEvent struct {
 	Status            string                   `json:"status"`
 	Location          *VolunteerEventLocation  `json:"location"`
 	Viewer            *VolunteerEventViewer    `json:"viewer"`
+
+	// Waivers a volunteer must have signed to sign up. Only ever set on an
+	// SFLuv-hosted event with internal signup. The text itself is fetched from
+	// GET /volunteer-events/{id}/waivers when someone signs up.
+	Waivers []VolunteerEventWaiverRef `json:"waivers"`
 
 	// Visibility is carried on every payload, public detail included: an event
 	// reached by its share link should be able to say it is not on the list.
@@ -306,4 +314,16 @@ type VolunteerEventCreateRequest struct {
 	// inside the creation transaction, so an event is never created without the
 	// photos it was submitted with.
 	PhotoIds []string `json:"photo_ids,omitempty"`
+
+	// WaiverFormIds are the waivers a volunteer must sign to sign up, in order.
+	// Admin only, SFLuv-hosted internal-signup events only. Nil leaves the
+	// current set alone; an empty list removes them all. Ignored on an
+	// affiliate's parked edit.
+	WaiverFormIds *[]string `json:"waiver_form_ids,omitempty"`
+
+	// SurveyId attaches a library survey (and to the rest of the series). Nil
+	// leaves it alone; "" removes it. Carried in the edit so that, on an
+	// affiliate's approved event, a survey that raises the cost waits in the
+	// edit-approval queue with everything else. See docs/features/event-surveys.md.
+	SurveyId *string `json:"survey_id,omitempty"`
 }
