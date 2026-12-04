@@ -447,105 +447,16 @@ func (a *AppService) PostSignForm(w http.ResponseWriter, r *http.Request) {
 		a.siteServerError(w, "loading a form version to sign", err)
 		return
 	}
+	insert, answers, problem := buildSiteSignature(summary.Id, version, &req, ip, r.UserAgent())
+	if problem != "" {
+		writeSiteError(w, http.StatusBadRequest, problem)
+		return
+	}
 	cfg := version.Config
-
-	insert := &db.SiteSignatureInsert{
-		FormId:       summary.Id,
-		Version:      version.Version,
-		EsignConsent: req.EsignConsent,
-		TextSHA256:   siteFormTextHash(version),
-		ClientIP:     ip,
-		UserAgent:    truncateRunes(r.UserAgent(), 300),
+	contact := insert.Contact
+	if address, err := mail.ParseAddress(contact); err == nil && strings.Contains(contact, "@") {
+		insert.SignerEmail = address.Address
 	}
-
-	insert.SignerName = strings.TrimSpace(req.SignerName)
-	if n := len([]rune(insert.SignerName)); n < 2 || n > 120 {
-		writeSiteError(w, http.StatusBadRequest, "Please enter your full name.")
-		return
-	}
-	if !req.EsignConsent {
-		writeSiteError(w, http.StatusBadRequest, "Please confirm that you agree to sign electronically.")
-		return
-	}
-
-	answers := map[string]string{}
-	if cfg.PreferredName {
-		answers["preferred_name"] = truncateRunes(strings.TrimSpace(req.PreferredName), 80)
-	}
-
-	contact := strings.TrimSpace(req.Contact)
-	switch {
-	case cfg.Contact == "off":
-		contact = ""
-	case contact == "" && cfg.Contact == "required":
-		writeSiteError(w, http.StatusBadRequest, "Please enter an email address or phone number.")
-		return
-	case contact != "" && (tooLong(contact, 200) || !validContact(contact)):
-		writeSiteError(w, http.StatusBadRequest, "That email address or phone number does not look right.")
-		return
-	}
-	insert.Contact = contact
-
-	switch cfg.Event {
-	case "fixed":
-		answers["event"] = cfg.EventName
-	case "ask":
-		answers["event"] = truncateRunes(strings.TrimSpace(req.Event), 200)
-		date := strings.TrimSpace(req.EventDate)
-		if date != "" && !validDate(date) {
-			writeSiteError(w, http.StatusBadRequest, "That event date does not look right.")
-			return
-		}
-		answers["event_date"] = date
-	}
-
-	chosenLabel := ""
-	if len(cfg.Choices) > 0 {
-		for _, choice := range cfg.Choices {
-			if choice.Id == req.Choice {
-				answers["choice"] = choice.Id
-				chosenLabel = choice.Label
-			}
-		}
-		if chosenLabel == "" {
-			writeSiteError(w, http.StatusBadRequest, "Please choose one of the options.")
-			return
-		}
-	}
-
-	insert.IsMinor = cfg.GuardianSection && req.IsMinor
-	if insert.IsMinor {
-		insert.GuardianName = strings.TrimSpace(req.GuardianName)
-		insert.GuardianRelationship = strings.TrimSpace(req.GuardianRelationship)
-		if n := len([]rune(insert.GuardianName)); n < 2 || n > 120 {
-			writeSiteError(w, http.StatusBadRequest, "Please enter the parent or guardian's full name.")
-			return
-		}
-		if insert.GuardianRelationship == "" || tooLong(insert.GuardianRelationship, 80) {
-			writeSiteError(w, http.StatusBadRequest, "Please enter the parent or guardian's relationship to the participant.")
-			return
-		}
-		guardianPNG, err := decodeSignaturePNG(req.GuardianSignaturePNG)
-		if err != nil {
-			writeSiteError(w, http.StatusBadRequest, "The parent or guardian needs to sign too. "+capitalizeFirst(err.Error())+".")
-			return
-		}
-		insert.GuardianSignaturePNG = guardianPNG
-	}
-
-	// A minor's own signature is optional (a young child may only be able to
-	// scribble); an adult's is required.
-	if strings.TrimSpace(req.SignaturePNG) != "" || !insert.IsMinor {
-		signaturePNG, err := decodeSignaturePNG(req.SignaturePNG)
-		if err != nil {
-			writeSiteError(w, http.StatusBadRequest, capitalizeFirst(err.Error())+".")
-			return
-		}
-		insert.SignaturePNG = signaturePNG
-	}
-
-	encoded, _ := json.Marshal(answers)
-	insert.Answers = encoded
 
 	if !siteSignRateLimiter.allow(ip, time.Now()) {
 		writeSiteError(w, http.StatusTooManyRequests, "Too many signatures from this connection just now. Please wait a few minutes and try again.")
@@ -777,3 +688,100 @@ var sfluvTimeZone = func() *time.Location {
 	}
 	return time.UTC
 }()
+
+// buildSiteSignature validates a signature against the exact version the
+// signer was shown and returns the row to store. Shared by the public Forms
+// page and event signup, so a waiver signed either way is held to the same
+// rules. A non-empty message is the reason it was refused, safe to show.
+func buildSiteSignature(formId string, version *structs.SiteFormVersion, req *structs.SiteSignRequest, ip string, userAgent string) (*db.SiteSignatureInsert, map[string]string, string) {
+	cfg := version.Config
+
+	insert := &db.SiteSignatureInsert{
+		FormId:       formId,
+		Version:      version.Version,
+		EsignConsent: req.EsignConsent,
+		TextSHA256:   siteFormTextHash(version),
+		ClientIP:     ip,
+		UserAgent:    truncateRunes(userAgent, 300),
+	}
+
+	insert.SignerName = strings.TrimSpace(req.SignerName)
+	if n := len([]rune(insert.SignerName)); n < 2 || n > 120 {
+		return nil, nil, "Please enter your full name."
+	}
+	if !req.EsignConsent {
+		return nil, nil, "Please confirm that you agree to sign electronically."
+	}
+
+	answers := map[string]string{}
+	if cfg.PreferredName {
+		answers["preferred_name"] = truncateRunes(strings.TrimSpace(req.PreferredName), 80)
+	}
+
+	contact := strings.TrimSpace(req.Contact)
+	switch {
+	case cfg.Contact == "off":
+		contact = ""
+	case contact == "" && cfg.Contact == "required":
+		return nil, nil, "Please enter an email address or phone number."
+	case contact != "" && (tooLong(contact, 200) || !validContact(contact)):
+		return nil, nil, "That email address or phone number does not look right."
+	}
+	insert.Contact = contact
+
+	switch cfg.Event {
+	case "fixed":
+		answers["event"] = cfg.EventName
+	case "ask":
+		answers["event"] = truncateRunes(strings.TrimSpace(req.Event), 200)
+		date := strings.TrimSpace(req.EventDate)
+		if date != "" && !validDate(date) {
+			return nil, nil, "That event date does not look right."
+		}
+		answers["event_date"] = date
+	}
+
+	chosenLabel := ""
+	if len(cfg.Choices) > 0 {
+		for _, choice := range cfg.Choices {
+			if choice.Id == req.Choice {
+				answers["choice"] = choice.Id
+				chosenLabel = choice.Label
+			}
+		}
+		if chosenLabel == "" {
+			return nil, nil, "Please choose one of the options."
+		}
+	}
+
+	insert.IsMinor = cfg.GuardianSection && req.IsMinor
+	if insert.IsMinor {
+		insert.GuardianName = strings.TrimSpace(req.GuardianName)
+		insert.GuardianRelationship = strings.TrimSpace(req.GuardianRelationship)
+		if n := len([]rune(insert.GuardianName)); n < 2 || n > 120 {
+			return nil, nil, "Please enter the parent or guardian's full name."
+		}
+		if insert.GuardianRelationship == "" || tooLong(insert.GuardianRelationship, 80) {
+			return nil, nil, "Please enter the parent or guardian's relationship to the participant."
+		}
+		guardianPNG, err := decodeSignaturePNG(req.GuardianSignaturePNG)
+		if err != nil {
+			return nil, nil, "The parent or guardian needs to sign too. " + capitalizeFirst(err.Error()) + "."
+		}
+		insert.GuardianSignaturePNG = guardianPNG
+	}
+
+	// A minor's own signature is optional (a young child may only be able to
+	// scribble); an adult's is required.
+	if strings.TrimSpace(req.SignaturePNG) != "" || !insert.IsMinor {
+		signaturePNG, err := decodeSignaturePNG(req.SignaturePNG)
+		if err != nil {
+			return nil, nil, capitalizeFirst(err.Error()) + "."
+		}
+		insert.SignaturePNG = signaturePNG
+	}
+
+	encoded, _ := json.Marshal(answers)
+	insert.Answers = encoded
+	return insert, answers, ""
+}

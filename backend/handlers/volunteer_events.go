@@ -259,6 +259,9 @@ type volunteerEventContext struct {
 	photos        map[string][]db.VolunteerEventPhotoRow
 	signups       map[string]db.VolunteerViewerSignup
 	redeemed      map[string]bool
+	// Each event's required waivers, and which the viewer has already signed.
+	waivers       map[string][]structs.VolunteerEventWaiverRef
+	signedWaivers map[string]bool
 	authenticated bool
 	// v4sDeadline bounds how long one request may spend waiting on partner
 	// sites in total. A cold fetch is roughly a second; a listing with several
@@ -294,6 +297,7 @@ func (s *BotService) mapVolunteerEvent(row *db.VolunteerEventRow, ctx *volunteer
 		Signup:            buildSignupInfo(row, status),
 		Status:            status,
 		Visibility:        row.Visibility,
+		Waivers:           []structs.VolunteerEventWaiverRef{},
 		CreatedAt:         rfc3339(row.CreatedAt),
 		UpdatedAt:         rfc3339(row.UpdatedAt),
 	}
@@ -358,14 +362,27 @@ func (s *BotService) mapVolunteerEvent(row *db.VolunteerEventRow, ctx *volunteer
 		}
 	}
 
+	// Waivers apply only to internal signups; an event switched to an
+	// external link keeps its rows but asks nothing of anyone.
+	if row.SignupMode == structs.SignupModeInternal {
+		if refs := ctx.waivers[row.Id]; len(refs) > 0 {
+			event.Waivers = refs
+		}
+	}
+
 	// The viewer block is present whenever the caller is authenticated,
 	// regardless of signup mode, so both clients apply one rule.
 	if ctx.authenticated {
-		viewer := &structs.VolunteerEventViewer{Redeemed: ctx.redeemed[row.Id]}
+		viewer := &structs.VolunteerEventViewer{Redeemed: ctx.redeemed[row.Id], WaiversOutstanding: []string{}}
 		if signup, ok := ctx.signups[row.Id]; ok {
 			viewer.SignedUp = true
 			signupId := signup.SignupId
 			viewer.SignupId = &signupId
+		}
+		for _, ref := range event.Waivers {
+			if !ctx.signedWaivers[ref.FormId] {
+				viewer.WaiversOutstanding = append(viewer.WaiversOutstanding, ref.FormId)
+			}
 		}
 		event.Viewer = viewer
 	}
@@ -384,6 +401,8 @@ func (s *BotService) buildVolunteerEventContext(r *http.Request, rows []*db.Volu
 		photos:        map[string][]db.VolunteerEventPhotoRow{},
 		signups:       map[string]db.VolunteerViewerSignup{},
 		redeemed:      map[string]bool{},
+		waivers:       map[string][]structs.VolunteerEventWaiverRef{},
+		signedWaivers: map[string]bool{},
 	}
 	ctx.v4sDeadline = time.Now().Add(v4sRequestBudget)
 	if len(rows) == 0 {
@@ -431,6 +450,8 @@ func (s *BotService) buildVolunteerEventContext(r *http.Request, rows []*db.Volu
 			fmt.Printf("error loading volunteer event locations: %s\n", err)
 		}
 	}
+
+	s.loadEventWaiverRefs(r, ctx, eventIds)
 
 	if userDid := utils.GetDid(r); userDid != nil {
 		ctx.authenticated = true

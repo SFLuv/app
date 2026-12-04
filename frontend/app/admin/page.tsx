@@ -91,7 +91,7 @@ import {
   WorkflowSeriesClaimRevokeResult,
 } from "@/types/workflow"
 import { Event, EventsStatus } from "@/types/event"
-import { AddVolunteerEventModal, type VolunteerEventDraft } from "@/components/events/add-volunteer-event-modal"
+import { AddVolunteerEventModal, type VolunteerEventDraft, type WaiverOption } from "@/components/events/add-volunteer-event-modal"
 import { VolunteerEventsManager, type ManagedVolunteerEvent } from "@/components/events/volunteer-events-manager"
 import { DrainFaucetModal } from "@/components/events/drain-faucet-modal"
 import { OrganizationManagement } from "@/components/admin/organization-management"
@@ -2257,6 +2257,29 @@ export default function AdminPage() {
       void fetchW9Overview()
     }
   }, [status, user?.isAdmin])
+
+  // Waivers an event can require: open waivers from Website → Forms & waivers.
+  // Reloaded each time an event form opens, so a waiver opened a moment ago
+  // in another tab is there to pick.
+  const [waiverOptions, setWaiverOptions] = useState<WaiverOption[]>([])
+  const loadWaiverOptions = async () => {
+    try {
+      const res = await authFetch("/admin/site/forms")
+      if (!res.ok) return
+      const body = (await res.json()) as { forms?: { id: string; kind: string; status: string; title: string }[] }
+      setWaiverOptions(
+        (body.forms ?? [])
+          .filter((form) => form.kind === "waiver" && form.status === "open")
+          .map((form) => ({ id: form.id, title: form.title })),
+      )
+    } catch {
+      // The picker says there are none; nothing else depends on this.
+    }
+  }
+  useEffect(() => {
+    if (user?.isAdmin && (eventsModalOpen || editingVolunteerEvent !== null)) void loadWaiverOptions()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload on open only
+  }, [eventsModalOpen, editingVolunteerEvent?.id, user?.isAdmin])
 
   useEffect(() => {
       setPendingLocations(authedMapLocations.filter((location) => location.approval === null))
@@ -5473,6 +5496,7 @@ export default function AdminPage() {
             removeExistingPhoto={deleteEventPhoto}
             unallocatedBalance={unallocatedBalance !== undefined ? Number(unallocatedBalance) : 0}
             submitLabel="Save changes"
+            waiverOptions={waiverOptions}
           />
 
           <AddVolunteerEventModal
@@ -5482,6 +5506,7 @@ export default function AdminPage() {
             stagePhoto={stageVolunteerEventPhoto}
             discardPhoto={discardVolunteerEventPhoto}
             unallocatedBalance={unallocatedBalance !== undefined ? Number(unallocatedBalance) : 0}
+            waiverOptions={waiverOptions}
           />
           <DrainFaucetModal
             open={drainFaucetModalOpen}

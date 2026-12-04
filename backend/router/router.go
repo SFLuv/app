@@ -351,6 +351,10 @@ func AddVolunteerEventRoutes(r *chi.Mux, s *handlers.BotService) {
 	r.Get("/volunteer-events/organizers", s.GetVolunteerEventOrganizers)
 	r.Get("/volunteer-events/photos/{photo_id}", s.GetVolunteerEventPhoto)
 	r.Get("/volunteer-events/{id}", s.GetVolunteerEvent)
+	// The full text of the waivers an event requires, for the signup flow.
+	r.Get("/volunteer-events/{id}/waivers", s.GetVolunteerEventWaivers)
+	// Someone already signed up signing waivers the event asks for since.
+	r.Post("/volunteer-events/{id}/waivers/sign", withAuth(s.SignVolunteerEventWaivers))
 	r.Get("/organizers/{id}/logo", s.GetOrganizerLogo)
 
 	// One signup path for both clients: auth is optional. Authenticated callers
@@ -376,6 +380,10 @@ func AddVolunteerListRoutes(r *chi.Mux, a *handlers.AppService) {
 	// POST — same prefetch-safety rule as the email-list tokens.
 	r.Get("/volunteer-events/signup/confirm", a.GetVolunteerSignupConfirmState)
 	r.Post("/volunteer-events/signup/confirm", a.PostVolunteerSignupConfirm)
+
+	// A waiver reminder link: read-only GET, signing POST.
+	r.Get("/volunteer-events/signup/waivers", a.GetSignupWaiversState)
+	r.Post("/volunteer-events/signup/waivers", a.PostSignupWaivers)
 
 	r.Get("/volunteer-email-list/confirm", a.GetVolunteerListTokenState)
 	r.Post("/volunteer-email-list/confirm", a.PostVolunteerListTokenAction)
@@ -459,6 +467,10 @@ func AddAdminRoutes(r *chi.Mux, s *handlers.AppService) {
 	r.Get("/admin/volunteer-events/{id}/codes", withAdmin(s.AdminGetVolunteerEventCodes, s))
 	r.Post("/admin/volunteer-events/{id}/cancel", withAdmin(s.AdminCancelVolunteerEvent, s))
 	r.Post("/admin/volunteer-events/{id}/blast", withAdmin(s.AdminSendEventBlast, s))
+	// Who is signed up and which required waivers each has signed; and an
+	// email to everyone still missing one. See docs/features/event-waivers.md.
+	r.Get("/admin/volunteer-events/{id}/signups", withAdmin(s.AdminGetVolunteerEventRoster, s))
+	r.Post("/admin/volunteer-events/{id}/waivers/remind", withAdmin(s.AdminRemindVolunteerWaivers, s))
 	r.Post("/admin/volunteer-events/{id}/blast/preview", withAdmin(s.PreviewEventBlast, s))
 	r.Post("/admin/volunteer-events/{id}/blast/images", withAdmin(s.UploadEventBlastImage, s))
 	r.Post("/admin/volunteer-events/{id}/photos", withAdmin(s.AdminUploadVolunteerEventPhoto, s))
