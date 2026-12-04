@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   AlertTriangle,
   Archive,
+  ArrowLeft,
   Download,
   EllipsisVertical,
   ExternalLink,
@@ -12,6 +13,7 @@ import {
   Inbox as InboxIcon,
   Loader2,
   Mail,
+  Maximize2,
   Paperclip,
   Pencil,
   Plus,
@@ -164,6 +166,8 @@ export function MailThreadPane({
   showAccount,
   listMessageCount,
   onClose,
+  mode = "pane",
+  onExpand,
 }: {
   accountId: number
   threadId: string
@@ -172,13 +176,18 @@ export function MailThreadPane({
   /** The list's count, so a reply arriving while the thread is open is fetched. */
   listMessageCount?: number
   onClose: () => void
+  /** "pane" beside the inbox list, closed with an X; "page" on its own page, left with a back arrow. */
+  mode?: "pane" | "page"
+  /** Beside the list: open this thread on its own page. */
+  onExpand?: () => void
 }) {
   const detail = useCrmMailThread(accountId, threadId)
+  const frame = { mode, onExpand }
   const { connect, pending: connecting } = useConnectGmail()
 
   if (detail.isPending) {
     return (
-      <PaneFrame onClose={onClose}>
+      <PaneFrame onClose={onClose} {...frame}>
         <div className="space-y-4 p-4" aria-busy="true" aria-label="Loading the thread">
           <Skeleton className="h-6 w-2/3" />
           <Skeleton className="h-16 w-full rounded-lg" />
@@ -193,7 +202,7 @@ export function MailThreadPane({
     const needsAuth = err instanceof CrmError && err.status === 409
     const gone = err instanceof CrmError && err.status === 404
     return (
-      <PaneFrame onClose={onClose}>
+      <PaneFrame onClose={onClose} {...frame}>
         <div className="p-8 text-center">
           <AlertTriangle className="mx-auto h-6 w-6 text-muted-foreground" />
           <p className="mt-2 font-medium">
@@ -226,22 +235,54 @@ export function MailThreadPane({
       refetch={() => void detail.refetch()}
       refetching={detail.isFetching}
       onClose={onClose}
+      frame={frame}
     />
   )
 }
 
+interface ThreadFrame {
+  mode?: "pane" | "page"
+  onExpand?: () => void
+}
+
 /**
- * The thread's frame: a header band with the close button at its top left and
- * the thread's actions, over a body that scrolls on its own, so the list
- * beside it stays where it was.
+ * The thread's frame: a header band with the close button (or, on its own
+ * page, a back arrow) at its top left and the thread's actions, over a body
+ * that scrolls on its own, so the list beside it stays where it was.
  */
-function PaneFrame({ onClose, toolbar, children }: { onClose: () => void; toolbar?: ReactNode; children: ReactNode }) {
+function PaneFrame({
+  onClose,
+  toolbar,
+  children,
+  mode = "pane",
+  onExpand,
+}: { onClose: () => void; toolbar?: ReactNode; children: ReactNode } & ThreadFrame) {
+  const page = mode === "page"
   return (
     <Card className="flex h-full min-h-[20rem] flex-col overflow-hidden">
       <div className="flex min-h-12 shrink-0 items-center gap-1 border-b border-border/70 bg-header/80 px-2 py-1.5">
-        <Button variant="ghost" size="icon" className="h-9 w-9" onClick={onClose} aria-label="Close the thread" title="Close the thread (u)">
-          <X className="h-4 w-4" />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9"
+          onClick={onClose}
+          aria-label={page ? "Back" : "Close the thread"}
+          title={page ? "Back (u)" : "Close the thread (u)"}
+        >
+          {page ? <ArrowLeft className="h-4 w-4" /> : <X className="h-4 w-4" />}
         </Button>
+        {!page && onExpand && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9"
+            onClick={onExpand}
+            aria-label="Open on its own page"
+            title="Open on its own page (or double-click it in the list)"
+          >
+            <Maximize2 className="h-4 w-4" />
+          </Button>
+        )}
         {toolbar}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
@@ -256,6 +297,7 @@ function ThreadView({
   refetch,
   refetching,
   onClose,
+  frame,
 }: {
   detail: CrmMailThreadDetail
   showAccount: boolean
@@ -263,6 +305,7 @@ function ThreadView({
   refetch: () => void
   refetching: boolean
   onClose: () => void
+  frame?: ThreadFrame
 }) {
   const { account_id: accountId, thread_id: threadId } = detail
   const modify = useMailModify()
@@ -582,7 +625,7 @@ function ThreadView({
   )
 
   return (
-    <PaneFrame onClose={onClose} toolbar={toolbar}>
+    <PaneFrame onClose={onClose} toolbar={toolbar} {...frame}>
       <div className="space-y-3 border-b px-3 py-3 sm:px-4">
         <div className="flex items-start gap-2">
           <h2 className="min-w-0 flex-1 break-words text-xl font-semibold tracking-tight">{subject || "(no subject)"}</h2>

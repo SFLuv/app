@@ -62,6 +62,7 @@ import {
   type MailTarget,
 } from "@/components/crm/inbox-shared"
 import { MailThreadPane, SuggestionChip, useLinkThread } from "@/components/crm/inbox-thread"
+import { mailThreadPageHref } from "@/components/crm/mail-thread-page"
 import { ComposeMailDialog, type ComposeDraft } from "@/components/crm/mail-compose"
 import { RecordLink, crmErrorMessage } from "@/components/crm/parts"
 import { useCrmClient } from "@/lib/crm/client"
@@ -337,7 +338,13 @@ function Mailbox({ accounts, mockUrl }: { accounts: CrmMailAccount[]; mockUrl?: 
     if (ok && action !== "label" && action !== "unlabel") setSelected(new Set())
   }
 
-  const openItem = (item: CrmMailListItem | undefined) => item && go({ thread: threadKey(item) }, "push")
+  // Already open, clicking it again adds nothing to the back button's history.
+  const openItem = (item: CrmMailListItem | undefined) => {
+    if (!item || (open?.accountId === item.account_id && open.threadId === item.thread_id)) return
+    go({ thread: threadKey(item) }, "push")
+  }
+  /** The thread on its own page; its back arrow returns here. */
+  const openPage = (accountId: number, threadId: string) => router.push(mailThreadPageHref(accountId, threadId))
 
   // ── Shortcuts for the list; the open thread has its own ──
   const keys = useRef({ items, open, compose: () => setCompose({ account: account === "all" ? undefined : account }) })
@@ -573,6 +580,7 @@ function Mailbox({ accounts, mockUrl }: { accounts: CrmMailAccount[]; mockUrl?: 
                         onCheck={() => toggle(item)}
                         selected={open?.accountId === item.account_id && open.threadId === item.thread_id}
                         onOpen={() => openItem(item)}
+                        onOpenPage={() => openPage(item.account_id, item.thread_id)}
                         onStar={() => void modify(item.account_id, item.thread_id, item.starred ? "unstar" : "star")}
                         linker={linker}
                       />
@@ -603,6 +611,7 @@ function Mailbox({ accounts, mockUrl }: { accounts: CrmMailAccount[]; mockUrl?: 
               showAccount={multiple}
               listMessageCount={openSelected?.message_count}
               onClose={() => go({ thread: null })}
+              onExpand={() => openPage(open.accountId, open.threadId)}
             />
           </section>
         )}
@@ -1084,6 +1093,9 @@ function BarButton({ label, onClick, children }: { label: string; onClick: () =>
   )
 }
 
+/** What on a thread's row has a click of its own, so the row doesn't open the thread under it. */
+const ROW_CONTROLS = "button, a, input, label, [role='checkbox'], [data-row-control]"
+
 function ThreadRow({
   item,
   folder,
@@ -1095,6 +1107,7 @@ function ThreadRow({
   onCheck,
   selected,
   onOpen,
+  onOpenPage,
   onStar,
   linker,
 }: {
@@ -1109,6 +1122,8 @@ function ThreadRow({
   onCheck: () => void
   selected: boolean
   onOpen: () => void
+  /** A double-click: the thread on its own page. */
+  onOpenPage: () => void
   onStar: () => void
   linker: ReturnType<typeof useLinkThread>
 }) {
@@ -1126,14 +1141,21 @@ function ThreadRow({
   const suggested = item.suggested ?? []
 
   return (
-    // A click anywhere on the row opens the thread; its own controls (select,
+    // A click anywhere on the row opens the thread beside the list, and a
+    // double-click opens it on its own page; the row's own controls (select,
     // star, record links, suggestions) keep their clicks. The button inside
     // stays the way to open it from the keyboard.
     <li
       onClick={(event) => {
-        if ((event.target as HTMLElement).closest("button, a, input, label, [role='checkbox'], [data-row-control]")) return
+        if ((event.target as HTMLElement).closest(ROW_CONTROLS)) return
         if (window.getSelection()?.toString()) return
         onOpen()
+      }}
+      onDoubleClick={(event) => {
+        const control = (event.target as HTMLElement).closest(ROW_CONTROLS)
+        if (control && !control.hasAttribute("data-row-open")) return
+        window.getSelection()?.removeAllRanges()
+        onOpenPage()
       }}
       className={cn(
         "relative flex cursor-pointer gap-0.5 border-b border-border/60 px-1 py-2.5 last:border-b-0 sm:gap-1 sm:px-1.5",
@@ -1163,7 +1185,13 @@ function ThreadRow({
         </button>
       </div>
       <div className="min-w-0 flex-1 pr-1">
-        <button type="button" onClick={onOpen} aria-current={selected ? "true" : undefined} className="block w-full text-left">
+        <button
+          type="button"
+          data-row-open
+          onClick={onOpen}
+          aria-current={selected ? "true" : undefined}
+          className="block w-full text-left"
+        >
           {wide && (
             // With the width to itself, a thread reads on one line as it does
             // in Gmail: who, then the subject and its preview, then when.
