@@ -59,7 +59,9 @@ func (s *Service) RegisterRoutes(r chi.Router) {
 	s.core.registerAdminDataTools(mcpServer)
 	s.core.registerSentryTools(mcpServer)
 	s.core.registerGroupChatTools(mcpServer)
-	streamable := server.NewStreamableHTTPServer(mcpServer)
+	streamable := server.NewStreamableHTTPServer(mcpServer,
+		server.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context { return adminHTTPContext(ctx, r) }),
+	)
 	// The CRM's read-only tools, on their own endpoint and scope.
 	crm := server.NewStreamableHTTPServer(newCRMServer(s.app),
 		server.WithEndpointPath("/mcp/crm"),

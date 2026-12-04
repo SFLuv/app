@@ -13,16 +13,23 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// group_chat_messages lets an admin read a FIXED set of in-app group chats,
-// chosen by the MCP_READABLE_GROUP_CHAT_IDS environment variable (a comma-
-// separated list of conversation ids, e.g. "42" for the SFLuv Dev chat). What
-// is readable is decided by server config, not by who is calling or who is in
-// the chat:
-//   - only the listed ids, and only if they are group chats; one-to-one chats
-//     are never readable even if their id is listed
-//   - unset or empty means nothing is readable
-//   - deleted messages come back as tombstones with no body
-//   - attachments are described by kind and file name only, never their bytes
+// group_chat_messages lets an admin read in-app chats. Two things make a chat
+// readable, and either is enough:
+//   - it is listed in the MCP_READABLE_GROUP_CHAT_IDS environment variable (a
+//     comma-separated list of conversation ids, e.g. "42" for the SFLuv Dev
+//     chat) and is a group chat. Listed one-to-one chats stay unreadable through
+//     the list. This is server config, not who is calling.
+//   - the admin signed in to the MCP is a current member of it, group or
+//     one-to-one: what they can read in the app, they can read here. Someone
+//     who left a group no longer can, as in the app.
+//
+// The tool's inputs and outputs are what they were when only the list
+// existed. A title is matched against the listed chats first, exactly as
+// before, and only then against the admin's own chats, so a call that found a
+// listed chat still finds the same one.
+//
+// Deleted messages come back as tombstones with no body; attachments are
+// described by kind and file name only, never their bytes.
 
 const readableGroupChatsEnv = "MCP_READABLE_GROUP_CHAT_IDS"
 
@@ -73,7 +80,7 @@ type groupChatMessage struct {
 
 func (a *reportCore) registerGroupChatTools(s *server.MCPServer) {
 	a.addTool(s, mcp.NewTool("group_chat_messages",
-		mcp.WithDescription("Read the in-app group chats this server is configured to expose (MCP_READABLE_GROUP_CHAT_IDS), e.g. the SFLuv Dev chat where dev requests are posted. Call with no group to list the readable groups. Call with group (an id, or part of the title) to get its messages oldest-first. Use since (RFC3339 time) to get only new messages, or after_id to continue from the last message id you saw. One-to-one chats are never readable here; deleted messages have no body; attachments show kind and file name only."),
+		mcp.WithDescription("Read in-app chats: the group chats this server is configured to expose (MCP_READABLE_GROUP_CHAT_IDS), e.g. the SFLuv Dev chat where dev requests are posted, and every chat, group or one-to-one, that you (the admin signed in here) are a member of in the app. Call with no group to list the readable chats. Call with group (an id, or part of the title; a one-to-one chat's title is \"Chat with\" and the other person's name) to get its messages oldest-first. Use since (RFC3339 time) to get only new messages, or after_id to continue from the last message id you saw. Deleted messages have no body; attachments show kind and file name only."),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithString("group", mcp.Description("Group id, or a case-insensitive part of its title. Omit to list the readable groups.")),
 		mcp.WithString("since", mcp.Description("Only messages created at or after this RFC3339 time.")),
@@ -84,7 +91,11 @@ func (a *reportCore) registerGroupChatTools(s *server.MCPServer) {
 
 func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallToolRequest) (any, error) {
 	allowed, invalid := readableGroupChatIDs()
-	if len(allowed) == 0 {
+	if allowed == nil {
+		allowed = []int64{}
+	}
+	caller := adminUserFrom(ctx)
+	if len(allowed) == 0 && caller == "" {
 		return nil, errors.New("no group chats are readable: set " + readableGroupChatsEnv + " to a comma-separated list of conversation ids")
 	}
 	group := strings.TrimSpace(request.GetString("group", ""))
@@ -104,37 +115,86 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 	messages := []groupChatMessage{}
 	var chosen *groupChatSummary
 	err := withReadOnlyTx(ctx, a.appDB, func(tx pgx.Tx) error {
-		// The allowlist is the gate for everything below: only listed ids, and
-		// only if they are live group chats, matched by exact id or by title.
+		// The gate for everything below: a listed id that is a live group chat,
+		// or a live chat the caller is a current member of. A one-to-one chat
+		// has no title of its own; it is named for the other person in it.
+		// Groups keep their own title.
 		rows, err := tx.Query(ctx, `
+			WITH readable AS (
+				SELECT
+					c.id,
+					c.last_message_at,
+					c.id = ANY($1) AND c.kind = 'group' AS listed,
+					CASE WHEN c.kind = 'direct' THEN COALESCE((
+						SELECT 'Chat with ' || string_agg(COALESCE(NULLIF(u.contact_name, ''), o.user_id), ', ' ORDER BY o.user_id)
+						FROM conversation_members o
+						LEFT JOIN users u ON u.id = o.user_id
+						WHERE o.conversation_id = c.id AND o.user_id <> $3 AND o.left_at IS NULL
+					), 'Chat') ELSE c.title END AS title
+				FROM conversations c
+				WHERE c.deleted_at IS NULL
+					AND (
+						(c.id = ANY($1) AND c.kind = 'group')
+						OR ($3 <> '' AND EXISTS (
+							SELECT 1 FROM conversation_members m
+							WHERE m.conversation_id = c.id AND m.user_id = $3 AND m.left_at IS NULL
+						))
+					)
+			)
 			SELECT
-				c.id,
-				c.title,
+				r.id,
+				r.title,
 				(SELECT COUNT(*)::int FROM conversation_members o
-					WHERE o.conversation_id = c.id AND o.left_at IS NULL),
-				(SELECT COUNT(*)::int FROM messages x WHERE x.conversation_id = c.id),
-				c.last_message_at
-			FROM conversations c
-			WHERE c.id = ANY($1) AND c.kind = 'group' AND c.deleted_at IS NULL
-				AND ($2 = '' OR c.id::text = $2 OR c.title ILIKE '%' || $2 || '%')
-			ORDER BY c.last_message_at DESC;
-		`, allowed, group)
+					WHERE o.conversation_id = r.id AND o.left_at IS NULL),
+				(SELECT COUNT(*)::int FROM messages x WHERE x.conversation_id = r.id),
+				r.last_message_at,
+				r.listed
+			FROM readable r
+			WHERE ($2 = '' OR r.id::text = $2 OR r.title ILIKE '%' || $2 || '%')
+			ORDER BY r.last_message_at DESC;
+		`, allowed, group, caller)
 		if err != nil {
 			return err
 		}
+		all := []groupChatSummary{}
+		listedMatches := []groupChatSummary{}
+		ownMatches := []groupChatSummary{}
 		for rows.Next() {
 			var g groupChatSummary
 			var last time.Time
-			if err := rows.Scan(&g.ID, &g.Title, &g.MemberCount, &g.MessageCount, &last); err != nil {
+			var listed bool
+			if err := rows.Scan(&g.ID, &g.Title, &g.MemberCount, &g.MessageCount, &last, &listed); err != nil {
 				rows.Close()
 				return err
 			}
 			g.LastMessageAt = optionalTime(&last)
-			groups = append(groups, g)
+			all = append(all, g)
+			if listed {
+				listedMatches = append(listedMatches, g)
+			} else {
+				ownMatches = append(ownMatches, g)
+			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
+		}
+		switch {
+		case group == "":
+			// Listing: every readable chat, newest first.
+			groups = all
+		case len(listedMatches) > 0:
+			// The listed chats decide first, as they always have.
+			groups = listedMatches
+		default:
+			groups = ownMatches
+			// An exact id among several title matches is the one meant.
+			for _, g := range ownMatches {
+				if strconv.FormatInt(g.ID, 10) == group {
+					groups = []groupChatSummary{g}
+					break
+				}
+			}
 		}
 		if group == "" || len(groups) != 1 {
 			return nil
@@ -227,7 +287,7 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 	switch {
 	case group == "":
 		out["groups"] = groups
-		out["note"] = "The group chats this server is configured to expose. Pass one's id or title as group to read it."
+		out["note"] = "The group chats this server is configured to expose, and the chats you're a member of. Pass one's id or title as group to read it."
 	case chosen == nil && len(groups) == 0:
 		return nil, errors.New("no readable group chat matches " + group)
 	case chosen == nil:

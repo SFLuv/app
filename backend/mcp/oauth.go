@@ -444,6 +444,24 @@ func crmUserFrom(ctx context.Context) string {
 	return id
 }
 
+type adminUserKey struct{}
+
+// adminUserFrom is the signed-in admin on an admin MCP request. Tools that read
+// what that person can see in the app (group_chat_messages) use it.
+func adminUserFrom(ctx context.Context) string {
+	id, _ := ctx.Value(adminUserKey{}).(string)
+	return id
+}
+
+// adminHTTPContext carries the signed-in admin from the HTTP request into the
+// MCP call's context.
+func adminHTTPContext(ctx context.Context, r interface{ Context() context.Context }) context.Context {
+	if id := adminUserFrom(r.Context()); id != "" {
+		return context.WithValue(ctx, adminUserKey{}, id)
+	}
+	return ctx
+}
+
 // requireBearerFor gates one endpoint on a token issued for it, whose owner
 // still has access to it.
 func (o *oauthServer) requireBearerFor(audience string, next http.Handler) http.Handler {
@@ -469,8 +487,11 @@ func (o *oauthServer) requireBearerFor(audience string, next http.Handler) http.
 			o.unauthorizedFor(w, audience)
 			return
 		}
-		if audience == audienceCRM {
+		switch audience {
+		case audienceCRM:
 			r = r.WithContext(context.WithValue(r.Context(), crmUserKey{}, userDID))
+		case audienceAdmin:
+			r = r.WithContext(context.WithValue(r.Context(), adminUserKey{}, userDID))
 		}
 		next.ServeHTTP(w, r)
 	})
