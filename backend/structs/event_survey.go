@@ -83,6 +83,9 @@ type EventSurveySubmitResponse struct {
 	BonusSfluv  uint64 `json:"bonus_sfluv"`
 	TaxYear     int    `json:"tax_year,omitempty"`
 	Message     string `json:"message"`
+	// The wallet the bonus goes to (the one that redeemed the code), so the
+	// client can take the person there to see it arrive.
+	WalletAddress string `json:"wallet_address,omitempty"`
 }
 
 type EventSurveyResponse struct {

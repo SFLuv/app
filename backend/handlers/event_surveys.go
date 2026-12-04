@@ -409,8 +409,9 @@ func (s *BotService) SubmitEventSurvey(w http.ResponseWriter, r *http.Request) {
 // paid, held or on its way, and says what happened.
 func (s *BotService) payEventSurveyBonus(response *db.EventSurveyResponseRow) structs.EventSurveySubmitResponse {
 	out := structs.EventSurveySubmitResponse{
-		PayoutState: publicSurveyPayoutState(response.PayoutState),
-		BonusSfluv:  response.BonusSfluv,
+		PayoutState:   publicSurveyPayoutState(response.PayoutState),
+		BonusSfluv:    response.BonusSfluv,
+		WalletAddress: response.Address,
 	}
 	if response.BonusSfluv == 0 || response.PayoutState == structs.SurveyPayoutNone {
 		out.PayoutState = structs.SurveyPayoutNone

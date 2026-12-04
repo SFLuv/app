@@ -45,6 +45,8 @@ export interface EventSurveySubmitResponse {
   bonus_sfluv: number
   tax_year?: number
   message: string
+  /** The wallet the bonus went to: the one that redeemed the code. */
+  wallet_address?: string
 }
 
 export interface EventSurveyResponse {

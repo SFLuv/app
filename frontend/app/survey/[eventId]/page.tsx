@@ -31,6 +31,9 @@ export default function EventSurveyPage() {
   const [formError, setFormError] = useState("")
   const [result, setResult] = useState<EventSurveySubmitResponse | null>(null)
   const [message, setMessage] = useState("")
+  // Set only by a submit on this visit, so reopening an answered survey
+  // doesn't bounce the person straight to their wallet.
+  const [justSubmitted, setJustSubmitted] = useState(false)
   const loadedRef = useRef(false)
 
   const submit = async (submitAnswers: EventSurveyAnswer[]) => {
@@ -49,6 +52,7 @@ export default function EventSurveyPage() {
         return
       }
       setResult((await res.json()) as EventSurveySubmitResponse)
+      setJustSubmitted(true)
       setPhase("done")
     } catch {
       setFormError("We couldn't reach SFLuv. Check your connection and try again.")
@@ -109,6 +113,17 @@ export default function EventSurveyPage() {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, authenticated, status, eventId])
+
+  const walletPath = result?.wallet_address ? `/wallets/${result.wallet_address}` : "/wallets"
+  // A paid (or still confirming) bonus: show the "+N" for a moment, then take
+  // them to the wallet it went to, so they see it arrive. A bonus held or
+  // refused for a W-9 stays on screen: that message says what to do next.
+  const bonusOnItsWay = result?.payout_state === "paid" || result?.payout_state === "pending" || result?.payout_state === "none"
+  useEffect(() => {
+    if (phase !== "done" || !justSubmitted || !bonusOnItsWay) return
+    const timer = setTimeout(() => router.replace(walletPath), 2500)
+    return () => clearTimeout(timer)
+  }, [phase, justSubmitted, bonusOnItsWay, walletPath, router])
 
   const setAnswer = (q: EventSurveyQuestion, patch: Partial<EventSurveyAnswer>) => {
     setAnswers((prev) => ({ ...prev, [q.id]: { ...prev[q.id], ...patch, question_id: q.id } }))
@@ -184,8 +199,11 @@ export default function EventSurveyPage() {
           {result.payout_state === "paid" && result.bonus_sfluv > 0 ? `+${result.bonus_sfluv} SFLUV` : "Thank you!"}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">{result.message}</p>
-        <Button className="mt-5 w-full" onClick={() => router.replace("/wallets")}>
-          Done
+        {justSubmitted && bonusOnItsWay && (
+          <p className="mt-3 text-xs text-muted-foreground">Taking you to your wallet…</p>
+        )}
+        <Button className="mt-5 w-full" onClick={() => router.replace(walletPath)}>
+          Go to my wallet
         </Button>
       </div>,
     )
