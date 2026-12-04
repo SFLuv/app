@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Download, Loader2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -29,6 +29,11 @@ interface SurveyResponsesProps {
 /** A survey's responses, with rating averages and a CSV download. */
 export function SurveyResponses({ surveyPath, eventId, fileName, eventTitles }: SurveyResponsesProps) {
   const { authFetch } = useApp()
+  // authFetch is a new function on every render of the app context. Loaders
+  // read it through a ref so they run when their inputs change, not on every
+  // re-render (which reloaded this view, spinner and all, every few seconds).
+  const authFetchRef = useRef(authFetch)
+  authFetchRef.current = authFetch
   const [responses, setResponses] = useState<EventSurveyResponse[] | null>(null)
   const [error, setError] = useState("")
   const query = eventId ? `?event_id=${encodeURIComponent(eventId)}` : ""
@@ -37,7 +42,7 @@ export function SurveyResponses({ surveyPath, eventId, fileName, eventTitles }: 
     setResponses(null)
     setError("")
     try {
-      const res = await authFetch(`${surveyPath}/responses${query}`)
+      const res = await authFetchRef.current(`${surveyPath}/responses${query}`)
       if (!res.ok) throw new Error()
       const body = (await res.json()) as { responses: EventSurveyResponse[] }
       setResponses(body.responses || [])
@@ -45,7 +50,7 @@ export function SurveyResponses({ surveyPath, eventId, fileName, eventTitles }: 
       setError("Couldn't load the responses.")
       setResponses([])
     }
-  }, [authFetch, surveyPath, query])
+  }, [surveyPath, query])
 
   useEffect(() => {
     void load()

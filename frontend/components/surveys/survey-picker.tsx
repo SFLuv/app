@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { useApp } from "@/context/AppProvider"
 import { LibrarySurvey } from "@/types/event-survey"
@@ -23,13 +23,18 @@ interface SurveyPickerProps {
  */
 export function SurveyPicker({ surveysBase, value, onChange, disabled }: SurveyPickerProps) {
   const { authFetch } = useApp()
+  // authFetch is a new function on every render of the app context. Loaders
+  // read it through a ref so they run when their inputs change, not on every
+  // re-render (which reloaded this view, spinner and all, every few seconds).
+  const authFetchRef = useRef(authFetch)
+  authFetchRef.current = authFetch
   const [surveys, setSurveys] = useState<LibrarySurvey[]>([])
   const [loaded, setLoaded] = useState(false)
   const [editorOpen, setEditorOpen] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      const res = await authFetch(surveysBase)
+      const res = await authFetchRef.current(surveysBase)
       if (!res.ok) throw new Error()
       const body = (await res.json()) as { surveys: LibrarySurvey[] }
       setSurveys(body.surveys || [])
@@ -38,7 +43,7 @@ export function SurveyPicker({ surveysBase, value, onChange, disabled }: SurveyP
     } finally {
       setLoaded(true)
     }
-  }, [authFetch, surveysBase])
+  }, [surveysBase])
 
   useEffect(() => {
     void load()

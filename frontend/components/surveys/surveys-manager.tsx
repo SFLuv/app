@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Archive, ArchiveRestore, ChevronLeft, Loader2, Pencil, Plus } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -24,6 +24,11 @@ interface SurveysManagerProps {
  */
 export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
   const { authFetch } = useApp()
+  // authFetch is a new function on every render of the app context. Loaders
+  // read it through a ref so they run when their inputs change, not on every
+  // re-render (which reloaded this view, spinner and all, every few seconds).
+  const authFetchRef = useRef(authFetch)
+  authFetchRef.current = authFetch
   const [surveys, setSurveys] = useState<LibrarySurvey[] | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [error, setError] = useState("")
@@ -36,7 +41,7 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
   const load = useCallback(async () => {
     setError("")
     try {
-      const res = await authFetch(`${surveysBase}${showArchived ? "?archived=true" : ""}`)
+      const res = await authFetchRef.current(`${surveysBase}${showArchived ? "?archived=true" : ""}`)
       if (!res.ok) throw new Error()
       const body = (await res.json()) as { surveys: LibrarySurvey[] }
       setSurveys(body.surveys || [])
@@ -44,7 +49,7 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
       setError("Couldn't load surveys.")
       setSurveys([])
     }
-  }, [authFetch, surveysBase, showArchived])
+  }, [surveysBase, showArchived])
 
   useEffect(() => {
     void load()

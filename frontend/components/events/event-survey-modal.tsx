@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Loader2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -29,6 +29,11 @@ interface EventSurveyModalProps {
  */
 export function EventSurveyModal({ open, onOpenChange, eventsBase, surveysBase, eventId, eventTitle, recurring }: EventSurveyModalProps) {
   const { authFetch } = useApp()
+  // authFetch is a new function on every render of the app context. Loaders
+  // read it through a ref so they run when their inputs change, not on every
+  // re-render (which reloaded this view, spinner and all, every few seconds).
+  const authFetchRef = useRef(authFetch)
+  authFetchRef.current = authFetch
   const [loading, setLoading] = useState(true)
   const [current, setCurrent] = useState<LibrarySurvey | null>(null)
   const [choice, setChoice] = useState("")
@@ -41,7 +46,7 @@ export function EventSurveyModal({ open, onOpenChange, eventsBase, surveysBase, 
     setLoading(true)
     setError("")
     try {
-      const res = await authFetch(`${eventsBase}/${encodeURIComponent(eventId)}/survey`)
+      const res = await authFetchRef.current(`${eventsBase}/${encodeURIComponent(eventId)}/survey`)
       if (!res.ok) throw new Error()
       const body = (await res.json()) as { survey: LibrarySurvey | null }
       setCurrent(body.survey)
@@ -51,7 +56,7 @@ export function EventSurveyModal({ open, onOpenChange, eventsBase, surveysBase, 
     } finally {
       setLoading(false)
     }
-  }, [authFetch, eventsBase, eventId])
+  }, [eventsBase, eventId])
 
   useEffect(() => {
     if (open) void load()
