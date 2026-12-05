@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { useApp } from "@/context/AppProvider"
 import { cn } from "@/lib/utils"
+import { SurveyPicker } from "@/components/surveys/survey-picker"
 
 const MAX_PHOTOS = 6
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024
@@ -60,6 +61,12 @@ export interface VolunteerEventDraft {
    * sent when the waiver picker is shown; omitted leaves them unchanged.
    */
   waiver_form_ids?: string[]
+  /**
+   * The library survey to attach on an edit ("" removes it). Omitted leaves it
+   * unchanged. On an affiliate's approved event it waits for approval with the
+   * rest of the edit.
+   */
+  survey_id?: string
 }
 
 /** A waiver that can be attached: open on the public Forms & waivers page. */
@@ -100,6 +107,11 @@ interface AddVolunteerEventModalProps {
    * waiver picker; affiliates never see it.
    */
   waiverOptions?: WaiverOption[]
+  /**
+   * "/admin" or "/affiliates": shows the "Attach survey" picker, drawing on
+   * that caller's survey library. Omit to hide it.
+   */
+  surveysScope?: "/admin" | "/affiliates"
 }
 
 /**
@@ -202,8 +214,13 @@ export function AddVolunteerEventModal({
   editEvent,
   removeExistingPhoto,
   waiverOptions,
+  surveysScope,
 }: AddVolunteerEventModalProps) {
-  const { user } = useApp()
+  const { user, authFetch } = useApp()
+  // The library survey on the event, and what it was when the form opened:
+  // only a change is saved, after the event itself.
+  const [surveyId, setSurveyId] = useState("")
+  const [initialSurveyId, setInitialSurveyId] = useState("")
   // Shown read-only so the organizer can see their identity is recorded
   // alongside the event, without implying it is theirs to change.
   const createdBy = [user?.name, user?.contact_email].filter(Boolean).join(" · ")
@@ -290,6 +307,22 @@ export function AddVolunteerEventModal({
     setWaiverIds(attachedIds)
     setInitialWaiverIds(attachedIds)
 
+    if (surveysScope) {
+      setSurveyId("")
+      setInitialSurveyId("")
+      void (async () => {
+        try {
+          const res = await authFetch(`${surveysScope}/volunteer-events/${encodeURIComponent(editEvent.id)}/survey`)
+          if (!res.ok) return
+          const body = (await res.json()) as { survey: { id: string } | null }
+          setSurveyId(body.survey?.id ?? "")
+          setInitialSurveyId(body.survey?.id ?? "")
+        } catch {
+          // Leaves the picker on "No survey"; an unchanged picker saves nothing.
+        }
+      })()
+    }
+
     const rule = editEvent.recurrence
     const ruleFrequency = rule?.frequency
     if (ruleFrequency === "daily" || ruleFrequency === "weekly" || ruleFrequency === "monthly") {
@@ -323,6 +356,8 @@ export function AddVolunteerEventModal({
     setSignupUrl("")
     setWaiverIds([])
     setInitialWaiverIds([])
+    setSurveyId("")
+    setInitialSurveyId("")
     setFrequency("none")
     setMonthlyMode("day_of_month")
     setWeekOfMonth(1)
@@ -565,10 +600,33 @@ export function AddVolunteerEventModal({
        * being refused.
        */
       try {
-        const eventId = await createEvent({ ...draft, photo_ids: collectPhotoIds() })
+        const surveyChanged = Boolean(surveysScope) && surveyId !== initialSurveyId
+        const eventId = await createEvent({
+          ...draft,
+          photo_ids: collectPhotoIds(),
+          ...(editEvent && surveyChanged ? { survey_id: surveyId } : {}),
+        })
         if (!eventId) {
           setError("Could not submit the event. Please try again.")
           return
+        }
+        // The survey is attached after the event exists. The event is saved
+        // either way, so a failure here is reported, not retried by resubmitting
+        // (which would create the event twice).
+        if (!editEvent && surveyChanged) {
+          try {
+            const res = await authFetch(`${surveysScope}/volunteer-events/${encodeURIComponent(eventId)}/survey`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ survey_id: surveyId || null, apply_to_series: true }),
+            })
+            if (!res.ok) {
+              const text = (await res.text()).trim()
+              window.alert(`The event was saved, but the survey wasn't attached: ${text || "unknown error"}. Use the event's Survey button to try again.`)
+            }
+          } catch {
+            window.alert("The event was saved, but the survey wasn't attached. Use the event's Survey button to try again.")
+          }
         }
       } catch (createError) {
         setError(
@@ -949,6 +1007,21 @@ export function AddVolunteerEventModal({
               onChange={setWaiverIds}
               signupMode={signupMode}
             />
+          )}
+
+          {surveysScope && (
+            <div className="space-y-1.5">
+              <Label>Attach survey</Label>
+              <SurveyPicker
+                surveysBase={`${surveysScope}/surveys`}
+                value={surveyId}
+                onChange={(id) => setSurveyId(id)}
+                disabled={submitting}
+              />
+              <p className="text-xs text-muted-foreground">
+                Participants are offered it after redeeming their QR code, and again when they rescan it.
+              </p>
+            </div>
           )}
 
           {error !== "" && <p className="text-sm text-destructive">{error}</p>}

@@ -4,12 +4,10 @@ import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Store } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
-import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
+import { SidebarRow } from "@/components/dashboard/sidebar-row"
 import { MerchantAccountPermanenceNotice } from "@/components/merchant/merchant-account-permanence-notice"
 import { useApp } from "@/context/AppProvider"
 import { MERCHANT_ONBOARDING_PATH } from "@/lib/merchant-onboarding"
-import { cn } from "@/lib/utils"
 
 /**
  * The one-time merchant offer in the sidebar, for somebody who signed up on the
@@ -69,20 +67,7 @@ export function BecomeMerchantPrompt() {
 
   return (
     <>
-      <SidebarMenuItem>
-        <SidebarMenuButton asChild tooltip="Become a merchant">
-          <Button
-            variant="ghost"
-            className={cn(
-              "w-full justify-start rounded-md text-[#eb6c6c] transition-colors hover:bg-[#eb6c6c] hover:text-white",
-            )}
-            onClick={() => setNoticeOpen(true)}
-          >
-            <Store className="mr-2 h-4 w-4" />
-            <span>Become a merchant</span>
-          </Button>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
+      <SidebarRow icon={Store} label="Become a merchant" tone="accent" onClick={() => setNoticeOpen(true)} />
 
       <MerchantAccountPermanenceNotice
         open={noticeOpen}
@@ -101,7 +86,7 @@ export function BecomeMerchantPrompt() {
       />
 
       {error && (
-        <p className="px-2 pb-2 text-xs text-red-600 dark:text-red-300">{error}</p>
+        <p className="px-4 pb-2 text-xs text-red-600 group-data-[collapsible=icon]:hidden dark:text-red-300">{error}</p>
       )}
     </>
   )

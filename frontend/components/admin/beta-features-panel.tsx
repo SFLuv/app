@@ -170,7 +170,7 @@ export function BetaFeaturesPanel() {
     return (
       <Card>
         <CardHeader className="pb-card">
-          <CardTitle className="text-base text-black dark:text-white">Beta features</CardTitle>
+          <CardTitle className="text-lg text-black dark:text-white">Beta features</CardTitle>
           <CardDescription>{unavailable}</CardDescription>
         </CardHeader>
       </Card>
@@ -233,7 +233,7 @@ export function BetaFeaturesPanel() {
           {!feature.env_enabled ? (
             <Card className="border-destructive">
               <CardHeader className="pb-card">
-                <CardTitle className="flex items-center gap-2 text-base text-black dark:text-white">
+                <CardTitle className="flex items-center gap-2 text-lg text-black dark:text-white">
                   <AlertTriangle className="h-4 w-4 text-destructive" />
                   {feature.label} is switched off for everyone
                 </CardTitle>
@@ -249,7 +249,7 @@ export function BetaFeaturesPanel() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base text-black dark:text-white">Add someone to {feature.label}</CardTitle>
+              <CardTitle className="text-lg text-black dark:text-white">Add someone to {feature.label}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <form
@@ -311,7 +311,7 @@ export function BetaFeaturesPanel() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base text-black dark:text-white">
+              <CardTitle className="flex items-center gap-2 text-lg text-black dark:text-white">
                 {feature.label} — {active.length} {active.length === 1 ? "person" : "people"}
                 <InfoTip>
                   {feature.id === "chat"

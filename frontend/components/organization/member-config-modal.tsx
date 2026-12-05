@@ -21,6 +21,8 @@ import { Separator } from "@/components/ui/separator"
 import { useApp } from "@/context/AppProvider"
 import { useToast } from "@/hooks/use-toast"
 import { CapabilityPicker } from "@/components/organization/capability-picker"
+import { CrmPermissionPicker } from "@/components/organization/crm-permission-picker"
+import { CRM_CAP } from "@/types/crm"
 import type {
   CapabilityGroup,
   MemberPermissions,
@@ -62,6 +64,10 @@ export function MemberConfigModal({
   administrative,
   canEditAdministrative,
   administrativeEndpoint,
+  crm,
+  canEditCrm,
+  canGrantCrmAdmin,
+  crmEndpoint,
   onTransferSuperadmin,
   onSaved,
 }: {
@@ -88,6 +94,15 @@ export function MemberConfigModal({
   administrative?: CapabilityGroup
   canEditAdministrative?: boolean
   administrativeEndpoint?: string
+  /**
+   * The CRM section, house organization only. Like the administrative one it
+   * is never inherited and is written to its own endpoint; unlike it, house
+   * admins configure it, and only the superadmin may change CRM admin.
+   */
+  crm?: CapabilityGroup
+  canEditCrm?: boolean
+  canGrantCrmAdmin?: boolean
+  crmEndpoint?: string
   /** Offered only where a superadmin is doing the configuring. */
   onTransferSuperadmin?: (member: OrganizationMember) => void
   onSaved: () => void
@@ -99,6 +114,7 @@ export function MemberConfigModal({
   const [mode, setMode] = useState<"inherit" | "custom">("custom")
   const [granted, setGranted] = useState<Set<string>>(new Set())
   const [adminGranted, setAdminGranted] = useState<Set<string>>(new Set())
+  const [crmGranted, setCrmGranted] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
 
   // Re-seeded whenever a different person is opened, so the draft never starts
@@ -109,6 +125,7 @@ export function MemberConfigModal({
     setMode(permissions?.mode === "inherit" ? "inherit" : "custom")
     setGranted(new Set(permissions?.granted ?? []))
     setAdminGranted(new Set(permissions?.administrative ?? []))
+    setCrmGranted(new Set(permissions?.crm_granted ?? []))
   }, [open, member, permissions])
 
   const isSuperadmin = member?.role === "superadmin"
@@ -116,6 +133,14 @@ export function MemberConfigModal({
   // rather than shown ticked — showing it would invite somebody to untick a
   // box that has no effect.
   const showCapabilities = role === "member" && !isSuperadmin
+  const showCrm = Boolean(crm && canEditCrm && crmEndpoint)
+
+  // An admin holds every CRM permission but CRM admin, so CRM admin is the only
+  // key that means anything to store for one.
+  const crmToSend = (): string[] => {
+    if (role === "admin") return crmGranted.has(CRM_CAP.admin) ? [CRM_CAP.admin] : []
+    return Array.from(crmGranted)
+  }
 
   const dirty = useMemo(() => {
     if (!member || !permissions) return false
@@ -127,8 +152,11 @@ export function MemberConfigModal({
     const adminBefore = new Set(permissions.administrative ?? [])
     if (adminBefore.size !== adminGranted.size) return true
     for (const key of adminGranted) if (!adminBefore.has(key)) return true
+    const crmBefore = new Set(permissions.crm_granted ?? [])
+    if (crmBefore.size !== crmGranted.size) return true
+    for (const key of crmGranted) if (!crmBefore.has(key)) return true
     return false
-  }, [member, permissions, role, mode, granted, adminGranted])
+  }, [member, permissions, role, mode, granted, adminGranted, crmGranted])
 
   if (!member) return null
 
@@ -182,6 +210,30 @@ export function MemberConfigModal({
         if (!res.ok) {
           toast({
             title: "Could not save administrative access",
+            description: (await res.text()).trim(),
+            variant: "destructive",
+          })
+          return
+        }
+      }
+
+      // Sent after the role, so the server judges the set against the role the
+      // member now has. Only when something CRM-related changed: an admin who
+      // is not the superadmin re-sending somebody's CRM admin unchanged is
+      // fine, but there is no reason to write what did not move.
+      const crmBefore = new Set(permissions?.crm_granted ?? [])
+      const crmAfter = crmToSend()
+      const crmChanged =
+        role !== member.role || crmBefore.size !== crmAfter.length || crmAfter.some((key) => !crmBefore.has(key))
+      if (showCrm && crmEndpoint && crmChanged) {
+        const res = await authFetch(crmEndpoint, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: member.user_id, granted: crmAfter }),
+        })
+        if (!res.ok) {
+          toast({
+            title: "Could not save CRM access",
             description: (await res.text()).trim(),
             variant: "destructive",
           })
@@ -351,6 +403,32 @@ export function MemberConfigModal({
               </div>
             </>
           )}
+
+        {showCrm && crm && (
+          <>
+            <Separator />
+            <div className="space-y-2">
+              <Label className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
+                {crm.label} — SFLuv only
+                <InfoTip>Never inherited: a member has no CRM until it is granted here.</InfoTip>
+              </Label>
+              {isSuperadmin ? (
+                <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
+                  The superadmin holds every CRM permission, CRM admin included.
+                </p>
+              ) : (
+                <CrmPermissionPicker
+                  group={crm}
+                  value={crmGranted}
+                  onChange={setCrmGranted}
+                  targetRole={role === "admin" ? "admin" : "member"}
+                  canGrantAdmin={canGrantCrmAdmin === true}
+                  disabled={saving}
+                />
+              )}
+            </div>
+          </>
+        )}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>

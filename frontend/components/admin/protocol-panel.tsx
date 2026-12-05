@@ -359,7 +359,7 @@ export function ProtocolPanel() {
       {data?.cutover_complete && (
         <Card>
           <CardHeader className="pb-card">
-            <CardTitle className="flex items-center gap-2 text-base">
+            <CardTitle className="flex items-center gap-2 text-lg">
               Payouts go through the sponsored path
               <InfoTip>
                 Now that the balances are in these wallets, every payout is a sponsored transaction: the Citizen Wallet

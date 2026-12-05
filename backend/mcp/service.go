@@ -16,6 +16,9 @@
 package mcp
 
 import (
+	"context"
+	"net/http"
+
 	"github.com/SFLuv/app/backend/handlers"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,6 +30,7 @@ import (
 type Service struct {
 	core  *reportCore
 	oauth *oauthServer
+	app   *handlers.AppService
 }
 
 // New builds the MCP service from the running server's existing DB pools and
@@ -40,7 +44,8 @@ func New(appDB, botDB, ponderDB *pgxpool.Pool, app *handlers.AppService, chainID
 			ponderDB: ponderDB,
 			chainID:  chainID,
 		},
-		oauth: newOAuthServer(appDB, app),
+		oauth: newOAuthServer(appDB, app, app),
+		app:   app,
 	}
 }
 
@@ -54,6 +59,13 @@ func (s *Service) RegisterRoutes(r chi.Router) {
 	s.core.registerAdminDataTools(mcpServer)
 	s.core.registerSentryTools(mcpServer)
 	s.core.registerGroupChatTools(mcpServer)
-	streamable := server.NewStreamableHTTPServer(mcpServer)
-	s.oauth.registerRoutes(r, streamable)
+	streamable := server.NewStreamableHTTPServer(mcpServer,
+		server.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context { return adminHTTPContext(ctx, r) }),
+	)
+	// The CRM's read-only tools, on their own endpoint and scope.
+	crm := server.NewStreamableHTTPServer(newCRMServer(s.app),
+		server.WithEndpointPath("/mcp/crm"),
+		server.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context { return crmHTTPContext(ctx, r) }),
+	)
+	s.oauth.registerRoutes(r, streamable, crm)
 }

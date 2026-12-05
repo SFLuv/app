@@ -615,7 +615,7 @@ export function BannerEditor() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-lg">
+          <CardTitle className="flex items-center gap-2 text-xl">
             <History className="h-4 w-4" /> History
             <InfoTip>Every save is kept. Restoring an older version puts it back on the site and adds it to this list.</InfoTip>
           </CardTitle>

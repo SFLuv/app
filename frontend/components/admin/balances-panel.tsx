@@ -125,7 +125,7 @@ export function BalancesPanel() {
     return (
       <Card>
         <CardHeader className="pb-card">
-          <CardTitle className="text-base text-black dark:text-white">Balances</CardTitle>
+          <CardTitle className="text-lg text-black dark:text-white">Balances</CardTitle>
           <CardDescription>{unavailable}</CardDescription>
         </CardHeader>
       </Card>
@@ -167,7 +167,7 @@ export function BalancesPanel() {
           separately rather than as the first row of a list. */}
       <Card className={faucet.low_celo || faucet.low_sfluv ? "border-destructive" : undefined}>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base text-black dark:text-white">
+          <CardTitle className="flex items-center gap-2 text-lg text-black dark:text-white">
             {faucet.name}
             <InfoTip>
               {snapshot.sponsored
@@ -205,7 +205,7 @@ export function BalancesPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base text-black dark:text-white">
+          <CardTitle className="flex items-center gap-2 text-lg text-black dark:text-white">
             Protocol accounts
             {(snapshot.sponsored || snapshot.auto_top_up_enabled) && (
               <InfoTip>

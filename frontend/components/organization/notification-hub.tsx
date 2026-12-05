@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PageHeader, pageTabsListClass } from "@/components/page-header"
 import { useApp } from "@/context/AppProvider"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
@@ -215,7 +216,7 @@ export function NotificationHub() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center">
+      <div className="container mx-auto flex min-h-[40vh] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     )
@@ -223,8 +224,8 @@ export function NotificationHub() {
 
   if (forbidden || (!view && !failed)) {
     return (
-      <div className="space-y-3">
-        <h1 className="text-2xl font-semibold text-black dark:text-white">Notification Hub</h1>
+      <div className="container mx-auto space-y-3">
+        <h1 className="text-3xl font-bold">Notification Hub</h1>
         <p className="text-sm text-muted-foreground">
           The Notification Hub is for SFLuv&apos;s organization admins and team leads.
         </p>
@@ -234,8 +235,8 @@ export function NotificationHub() {
 
   if (!view) {
     return (
-      <div className="space-y-3">
-        <h1 className="text-2xl font-semibold text-black dark:text-white">Notification Hub</h1>
+      <div className="container mx-auto space-y-3">
+        <h1 className="text-3xl font-bold">Notification Hub</h1>
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">The Notification Hub could not be loaded.</p>
           <Button size="sm" variant="outline" onClick={() => void refreshNow()} disabled={refreshing}>
@@ -315,27 +316,31 @@ export function NotificationHub() {
   ].filter(Boolean)
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-semibold text-black dark:text-white">Notification Hub</h1>
-        <InfoTip label="About the Notification Hub">
-          Everything that needs a person lands here under a topic. Organization admins give each topic to one or more
-          teams; each team&apos;s lead and admins choose where it goes inside the team. Until they do, everyone on the
-          team gets it in the app and on their phone. Getting a notification is not permission to act on it: approve
-          and reject only work for administrators.
-        </InfoTip>
-      </div>
-
-      {warnings.length > 0 ? <div className="space-y-2">{warnings}</div> : null}
-
-      <Tabs value={activeTab} onValueChange={(value) => setTab(value as Tab)} className="space-y-6">
-        <TabsList className="h-auto flex-wrap justify-start">
-          {tabs.map((entry) => (
-            <TabsTrigger key={entry.id} value={entry.id}>
-              {entry.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+    <Tabs value={activeTab} onValueChange={(value) => setTab(value as Tab)}>
+      <PageHeader
+        title={
+          <span className="flex items-center gap-2">
+            Notification Hub
+            <InfoTip label="About the Notification Hub">
+              Everything that needs a person lands here under a topic. Organization admins give each topic to one or more
+              teams; each team&apos;s lead and admins choose where it goes inside the team. Until they do, everyone on the
+              team gets it in the app and on their phone. Getting a notification is not permission to act on it: approve
+              and reject only work for administrators.
+            </InfoTip>
+          </span>
+        }
+        tabs={
+          <TabsList className={pageTabsListClass}>
+            {tabs.map((entry) => (
+              <TabsTrigger key={entry.id} value={entry.id}>
+                {entry.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        }
+      />
+      <div className="container mx-auto space-y-6">
+        {warnings.length > 0 ? <div className="space-y-2">{warnings}</div> : null}
 
         {admin ? (
           <>
@@ -409,8 +414,8 @@ export function NotificationHub() {
             )}
           </section>
         </TabsContent>
-      </Tabs>
-    </div>
+      </div>
+    </Tabs>
   )
 }
 

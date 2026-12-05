@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PageHeader, pageTabsListClass } from "@/components/page-header"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { usePathname, useSearchParams } from "next/navigation"
@@ -2370,30 +2371,30 @@ export default function ProposerPage() {
   }
 
   return (
-    <div className="container mx-auto space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Proposer Panel</h1>
-      </div>
+    <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "create-workflow" | "your-workflows")}>
+      <PageHeader
+        title="Proposer Panel"
+        tabs={
+          <TabsList className={pageTabsListClass}>
+            <TabsTrigger value="create-workflow">Create Workflow</TabsTrigger>
+            <TabsTrigger value="your-workflows">Your Workflows</TabsTrigger>
+          </TabsList>
+        }
+      />
+      <div className="container mx-auto space-y-6">
+        {error && (
+          <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
 
-      {error && (
-        <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-          <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {successMessage && (
-        <div className="flex items-center gap-2 text-green-700 text-sm p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
-          <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
-
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "create-workflow" | "your-workflows")} className="w-full">
-        <TabsList className="w-full h-auto grid grid-cols-1 gap-1 p-1 sm:grid-cols-2">
-          <TabsTrigger value="create-workflow">Create Workflow</TabsTrigger>
-          <TabsTrigger value="your-workflows">Your Workflows</TabsTrigger>
-        </TabsList>
+        {successMessage && (
+          <div className="flex items-center gap-2 text-green-700 text-sm p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
+            <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+            <span>{successMessage}</span>
+          </div>
+        )}
 
         <TabsContent value="create-workflow" className="mt-4 space-y-6">
           {!createDataLoaded ? (
@@ -2452,7 +2453,7 @@ export default function ProposerPage() {
 	                  >
 	                    <div className="flex items-center justify-between gap-3">
 	                      <div>
-	                        <CardTitle className="flex items-center gap-2 text-base">
+	                        <CardTitle className="flex items-center gap-2 text-lg">
 	                          Template Library
 	                          <InfoTip>
 	                            Apply a saved template to prefill workflow fields. Workflow title and description stay manual.
@@ -2704,7 +2705,7 @@ export default function ProposerPage() {
 	              >
 	                <div className="flex items-center justify-between gap-3">
 	                  <div>
-	                    <CardTitle className="flex items-center gap-2 text-base">
+	                    <CardTitle className="flex items-center gap-2 text-lg">
 	                      Workflow Supervisor (Optional)
 	                      <InfoTip>Assign an approved supervisor to oversee this workflow and review its reported data.</InfoTip>
 	                    </CardTitle>
@@ -2847,7 +2848,7 @@ export default function ProposerPage() {
               >
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <CardTitle className="text-base">Workflow Roles</CardTitle>
+                    <CardTitle className="text-lg">Workflow Roles</CardTitle>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <Badge variant="outline" className="shrink-0">
@@ -2894,7 +2895,7 @@ export default function ProposerPage() {
 	                          >
                             <div className="flex items-center justify-between gap-3">
                               <div className="min-w-0">
-                                <CardTitle className="truncate text-sm">
+                                <CardTitle className="truncate text-base">
                                   Role {roleIndex + 1}: {role.title.trim() || "Untitled role"}
                                 </CardTitle>
                                 <CardDescription>
@@ -3102,7 +3103,7 @@ export default function ProposerPage() {
                               <GripVertical className="h-4 w-4" />
                             </button>
                             <div className="min-w-0">
-                              <CardTitle className="truncate text-base">{stepTitle}</CardTitle>
+                              <CardTitle className="truncate text-lg">{stepTitle}</CardTitle>
                               <CardDescription>Step {stepIndex + 1}</CardDescription>
                             </div>
                           </div>
@@ -3293,7 +3294,7 @@ export default function ProposerPage() {
                                       <GripVertical className="h-4 w-4" />
                                     </button>
                                     <div className="min-w-0">
-                                      <CardTitle className="truncate text-sm">{itemTitle}</CardTitle>
+                                      <CardTitle className="truncate text-base">{itemTitle}</CardTitle>
                                       <CardDescription>Item {itemIndex + 1}</CardDescription>
                                     </div>
                                   </div>
@@ -4004,173 +4005,173 @@ export default function ProposerPage() {
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
 
-      <WorkflowDetailsModal
-        workflow={pendingWorkflowSubmission?.workflow || null}
-        open={submissionPreviewOpen}
-        onOpenChange={(open) => {
-          if (submitting) return
-          setSubmissionPreviewOpen(open)
-          if (!open) {
-            setPendingWorkflowSubmission(null)
-            setSubmissionPreviewError("")
-          }
-        }}
-        renderHeaderContent={() => (
-          <div className="space-y-3">
-            <div className="rounded-xl border border-border/70 bg-secondary/20 p-3 text-sm text-muted-foreground">
-              Review the workflow details below. Nothing is submitted until you confirm.
-            </div>
-            {submissionPreviewError && (
-              <div className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">
-                <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                <span>{submissionPreviewError}</span>
+        <WorkflowDetailsModal
+          workflow={pendingWorkflowSubmission?.workflow || null}
+          open={submissionPreviewOpen}
+          onOpenChange={(open) => {
+            if (submitting) return
+            setSubmissionPreviewOpen(open)
+            if (!open) {
+              setPendingWorkflowSubmission(null)
+              setSubmissionPreviewError("")
+            }
+          }}
+          renderHeaderContent={() => (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-border/70 bg-secondary/20 p-3 text-sm text-muted-foreground">
+                Review the workflow details below. Nothing is submitted until you confirm.
               </div>
-            )}
-          </div>
-        )}
-        renderBottomActions={() => (
-          <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                if (submitting) return
-                setSubmissionPreviewOpen(false)
-                setPendingWorkflowSubmission(null)
-                setSubmissionPreviewError("")
-              }}
-              disabled={submitting}
-            >
-              Back to Edit
-            </Button>
-            <Button type="button" onClick={confirmWorkflowSubmission} disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Submitting...
-                </>
-              ) : (
-                "Confirm Submission"
-              )}
-            </Button>
-          </div>
-        )}
-      />
-
-      <WorkflowDetailsModal
-        workflow={detailWorkflow}
-        open={detailOpen}
-        onOpenChange={(open) => {
-          setDetailOpen(open)
-          if (!open) {
-            setDetailWorkflow(null)
-          }
-        }}
-        loading={detailLoading}
-        disableStepPagination
-        hideSubmissionData
-        renderWorkflowActions={(workflow) => {
-          const canEditWorkflow = canProposeWorkflowEditFromWorkflow(workflow)
-          const canSaveTemplate = canSaveTemplateFromWorkflow(workflow)
-          if (!canEditWorkflow && !canSaveTemplate) return null
-
-          return (
-            <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
-              {canEditWorkflow && (
-                <Button
-                  className="w-full sm:w-auto"
-                  onClick={() => beginWorkflowEditProposal(workflow)}
-                >
-                  Edit Workflow
-                </Button>
-              )}
-              {canSaveTemplate && (
-                <Button
-                  className="w-full sm:w-auto"
-                  variant="outline"
-                  onClick={() => openSaveFromWorkflowModal(workflow)}
-                  disabled={saveFromWorkflowSubmitting}
-                >
-                  Save as Template
-                </Button>
+              {submissionPreviewError && (
+                <div className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">
+                  <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                  <span>{submissionPreviewError}</span>
+                </div>
               )}
             </div>
-          )
-        }}
-      />
-
-      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete Template?</DialogTitle>
-            <DialogDescription>
-              This will permanently delete this workflow template. This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteConfirmOpen(false)} disabled={deleteTemplateLoading}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleConfirmDelete} disabled={deleteTemplateLoading}>
-              {deleteTemplateLoading ? "Deleting..." : "Delete"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={saveFromWorkflowOpen}
-        onOpenChange={(open) => {
-          setSaveFromWorkflowOpen(open)
-          if (!open) {
-            setSaveFromWorkflowError("")
-          }
-        }}
-      >
-        <DialogContent className="max-w-md" aria-describedby={undefined}>
-          <DialogHeader>
-            <DialogTitle>Save As Template</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>Template Title</Label>
-              <Input
-                value={saveFromWorkflowTitle}
-                onChange={(e) => setSaveFromWorkflowTitle(e.target.value)}
-                placeholder="Template title"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Template Description</Label>
-              <Textarea
-                value={saveFromWorkflowDescription}
-                onChange={(e) => setSaveFromWorkflowDescription(e.target.value)}
-                placeholder="Template description (optional)"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setSaveFromWorkflowOpen(false)
-                setSaveFromWorkflowError("")
-              }}
-              disabled={saveFromWorkflowSubmitting}
-            >
-              Cancel
-            </Button>
-            <Button onClick={saveCurrentWorkflowAsTemplate} disabled={saveFromWorkflowSubmitting}>
-              {saveFromWorkflowSubmitting ? "Saving..." : "Save"}
-            </Button>
-          </DialogFooter>
-          {saveFromWorkflowError && (
-            <p className="text-sm text-red-600">{saveFromWorkflowError}</p>
           )}
-        </DialogContent>
-      </Dialog>
-    </div>
+          renderBottomActions={() => (
+            <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  if (submitting) return
+                  setSubmissionPreviewOpen(false)
+                  setPendingWorkflowSubmission(null)
+                  setSubmissionPreviewError("")
+                }}
+                disabled={submitting}
+              >
+                Back to Edit
+              </Button>
+              <Button type="button" onClick={confirmWorkflowSubmission} disabled={submitting}>
+                {submitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Submitting...
+                  </>
+                ) : (
+                  "Confirm Submission"
+                )}
+              </Button>
+            </div>
+          )}
+        />
+
+        <WorkflowDetailsModal
+          workflow={detailWorkflow}
+          open={detailOpen}
+          onOpenChange={(open) => {
+            setDetailOpen(open)
+            if (!open) {
+              setDetailWorkflow(null)
+            }
+          }}
+          loading={detailLoading}
+          disableStepPagination
+          hideSubmissionData
+          renderWorkflowActions={(workflow) => {
+            const canEditWorkflow = canProposeWorkflowEditFromWorkflow(workflow)
+            const canSaveTemplate = canSaveTemplateFromWorkflow(workflow)
+            if (!canEditWorkflow && !canSaveTemplate) return null
+
+            return (
+              <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
+                {canEditWorkflow && (
+                  <Button
+                    className="w-full sm:w-auto"
+                    onClick={() => beginWorkflowEditProposal(workflow)}
+                  >
+                    Edit Workflow
+                  </Button>
+                )}
+                {canSaveTemplate && (
+                  <Button
+                    className="w-full sm:w-auto"
+                    variant="outline"
+                    onClick={() => openSaveFromWorkflowModal(workflow)}
+                    disabled={saveFromWorkflowSubmitting}
+                  >
+                    Save as Template
+                  </Button>
+                )}
+              </div>
+            )
+          }}
+        />
+
+        <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Delete Template?</DialogTitle>
+              <DialogDescription>
+                This will permanently delete this workflow template. This action cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeleteConfirmOpen(false)} disabled={deleteTemplateLoading}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={handleConfirmDelete} disabled={deleteTemplateLoading}>
+                {deleteTemplateLoading ? "Deleting..." : "Delete"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog
+          open={saveFromWorkflowOpen}
+          onOpenChange={(open) => {
+            setSaveFromWorkflowOpen(open)
+            if (!open) {
+              setSaveFromWorkflowError("")
+            }
+          }}
+        >
+          <DialogContent className="max-w-md" aria-describedby={undefined}>
+            <DialogHeader>
+              <DialogTitle>Save As Template</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label>Template Title</Label>
+                <Input
+                  value={saveFromWorkflowTitle}
+                  onChange={(e) => setSaveFromWorkflowTitle(e.target.value)}
+                  placeholder="Template title"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Template Description</Label>
+                <Textarea
+                  value={saveFromWorkflowDescription}
+                  onChange={(e) => setSaveFromWorkflowDescription(e.target.value)}
+                  placeholder="Template description (optional)"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSaveFromWorkflowOpen(false)
+                  setSaveFromWorkflowError("")
+                }}
+                disabled={saveFromWorkflowSubmitting}
+              >
+                Cancel
+              </Button>
+              <Button onClick={saveCurrentWorkflowAsTemplate} disabled={saveFromWorkflowSubmitting}>
+                {saveFromWorkflowSubmitting ? "Saving..." : "Save"}
+              </Button>
+            </DialogFooter>
+            {saveFromWorkflowError && (
+              <p className="text-sm text-red-600">{saveFromWorkflowError}</p>
+            )}
+          </DialogContent>
+        </Dialog>
+      </div>
+    </Tabs>
   )
 }

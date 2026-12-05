@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -241,6 +242,17 @@ func (a *AppService) concludePayoutNotSent(ctx context.Context, row *structs.Pay
 		if a.bot != nil && a.bot.db != nil {
 			if _, err := a.bot.releaseRedemption(ctx, row.SourceRef, row.RecipientAddress); err != nil {
 				return fmt.Errorf("could not hand code %s back: %w", row.SourceRef, err)
+			}
+		}
+		return nil
+	case db.PayoutSourceEventSurvey:
+		// The survey response's bonus goes back to claimable: the person
+		// submits again (rescans) and a fresh attempt pays it.
+		if a.bot != nil && a.bot.db != nil {
+			if id, err := strconv.ParseInt(row.SourceRef, 10, 64); err == nil {
+				if err := a.bot.db.SetEventSurveyPayout(ctx, id, structs.SurveyPayoutFailed, nil); err != nil {
+					return fmt.Errorf("could not reopen survey bonus %s: %w", row.SourceRef, err)
+				}
 			}
 		}
 		return nil

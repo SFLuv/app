@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader, pageTabsListClass } from "@/components/page-header";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -2311,50 +2312,34 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="space-y-6 w-full">
-      <div>
-        <h1 className="text-3xl font-bold text-black dark:text-white">
-          Account Settings
-        </h1>
-      </div>
-
-      {/* {successMessage && (
-        <div className="bg-green-100 dark:bg-green-900 border border-green-200 dark:border-green-800 text-green-800 dark:text-green-200 px-4 py-3 rounded flex items-center">
-          <Check className="h-5 w-5 mr-2" />
-          {successMessage}
-        </div>
-      )} */}
-
-      <Tabs
-        defaultValue="account"
-        value={activeTab}
-        onValueChange={setActiveTab}
-        className="w-full"
-      >
-        <TabsList className="w-full mb-6 bg-secondary flex flex-wrap h-auto gap-1 p-1">
-          <TabsTrigger
-            value="account"
-            className="text-black dark:text-white flex-1"
-          >
-            Account
-          </TabsTrigger>
-          {merchantStatus !== "none" && (
-            <TabsTrigger
-              value="merchant"
-              className="text-black dark:text-white flex-1"
-            >
-              Merchant
+    <Tabs defaultValue="account" value={activeTab} onValueChange={setActiveTab}>
+      <PageHeader
+        title="Account Settings"
+        tabs={
+          <TabsList className={pageTabsListClass}>
+            <TabsTrigger value="account">
+              Account
             </TabsTrigger>
-          )}
-          {(improverStatus === "pending" || improverStatus === "approved") && (
-            <TabsTrigger
-              value="improver"
-              className="text-black dark:text-white flex-1"
-            >
-              Improver
-            </TabsTrigger>
-          )}
-        </TabsList>
+            {merchantStatus !== "none" && (
+              <TabsTrigger value="merchant">
+                Merchant
+              </TabsTrigger>
+            )}
+            {(improverStatus === "pending" || improverStatus === "approved") && (
+              <TabsTrigger value="improver">
+                Improver
+              </TabsTrigger>
+            )}
+          </TabsList>
+        }
+      />
+      <div className="space-y-6 w-full">
+        {/* {successMessage && (
+          <div className="bg-green-100 dark:bg-green-900 border border-green-200 dark:border-green-800 text-green-800 dark:text-green-200 px-4 py-3 rounded flex items-center">
+            <Check className="h-5 w-5 mr-2" />
+            {successMessage}
+          </div>
+        )} */}
 
         <TabsContent value="account">
           {/* <div className="grid gap-6 md:grid-cols-2">
@@ -4518,8 +4503,6 @@ export default function SettingsPage() {
           </TabsContent>
         )}
 
-
-
         {(improverStatus === "pending" || improverStatus === "approved") && (
           <TabsContent value="improver">
             <Card
@@ -4747,167 +4730,167 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
 
-      <Dialog
-        open={deleteAccountDialogOpen}
-        onOpenChange={(open) => {
-          if (deleteAccountSubmitting) {
-            return;
-          }
-          setDeleteAccountDialogOpen(open);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete your account?</DialogTitle>
-            <DialogDescription>
-              This does not erase your data immediately. Your account will be
-              marked inactive right away and scheduled for final deletion after
-              30 days.
-            </DialogDescription>
-          </DialogHeader>
+        <Dialog
+          open={deleteAccountDialogOpen}
+          onOpenChange={(open) => {
+            if (deleteAccountSubmitting) {
+              return;
+            }
+            setDeleteAccountDialogOpen(open);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete your account?</DialogTitle>
+              <DialogDescription>
+                This does not erase your data immediately. Your account will be
+                marked inactive right away and scheduled for final deletion after
+                30 days.
+              </DialogDescription>
+            </DialogHeader>
 
-          <div className="space-y-4 text-sm text-muted-foreground">
-            <div className="rounded-2xl border border-border bg-muted/40 p-4">
-              <p className="font-medium text-foreground">
-                Scheduled deletion date
+            <div className="space-y-4 text-sm text-muted-foreground">
+              <div className="rounded-2xl border border-border bg-muted/40 p-4">
+                <p className="font-medium text-foreground">
+                  Scheduled deletion date
+                </p>
+                <p className="mt-1">
+                  {formatDeletionDate(deleteAccountPreview?.delete_date) ||
+                    getDeletionFallbackDate()}
+                </p>
+              </div>
+
+              <p>
+                Before the deletion request is submitted, any SFLuv in your
+                accessible wallets will be transferred out of your account.
               </p>
-              <p className="mt-1">
-                {formatDeletionDate(deleteAccountPreview?.delete_date) ||
-                  getDeletionFallbackDate()}
+
+              <p>
+                If you change your mind later, sign in again and you&apos;ll be
+                able to reactivate the account during the grace period.
               </p>
+
+              <p>
+                If you later reactivate during the grace period, contact{" "}
+                <a
+                  className="font-semibold text-foreground underline underline-offset-4"
+                  href={TECHNICAL_SUPPORT_URL}
+                >
+                  support
+                </a>{" "}
+                to recover your funds.
+              </p>
+
+              {deleteAccountSubmitting ? (
+                <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-foreground">
+                  {deleteAccountPhase === "sweeping"
+                    ? "Transferring SFLuv out of your accessible wallets before submitting the deletion request."
+                    : "Submitting your deletion request now."}
+                </p>
+              ) : null}
+
+              {deleteAccountError ? (
+                <p className="rounded-xl border border-red-400/40 bg-red-100/70 px-3 py-2 text-red-700 dark:bg-red-500/10 dark:text-red-200">
+                  {deleteAccountError}
+                </p>
+              ) : null}
             </div>
 
-            <p>
-              Before the deletion request is submitted, any SFLuv in your
-              accessible wallets will be transferred out of your account.
-            </p>
-
-            <p>
-              If you change your mind later, sign in again and you&apos;ll be
-              able to reactivate the account during the grace period.
-            </p>
-
-            <p>
-              If you later reactivate during the grace period, contact{" "}
-              <a
-                className="font-semibold text-foreground underline underline-offset-4"
-                href={TECHNICAL_SUPPORT_URL}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={deleteAccountSubmitting}
+                onClick={closeDeleteAccountDialog}
               >
-                support
-              </a>{" "}
-              to recover your funds.
-            </p>
+                Keep account
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleteAccountSubmitting}
+                onClick={() => {
+                  void handleDeleteAccount();
+                }}
+              >
+                {deleteAccountSubmitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    {deleteAccountPhase === "sweeping"
+                      ? "Transferring SFLuv..."
+                      : "Submitting deletion..."}
+                  </>
+                ) : (
+                  "Confirm delete"
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
-            {deleteAccountSubmitting ? (
-              <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-foreground">
-                {deleteAccountPhase === "sweeping"
-                  ? "Transferring SFLuv out of your accessible wallets before submitting the deletion request."
-                  : "Submitting your deletion request now."}
+        <Dialog
+          open={merchantModeForgotPinOpen}
+          onOpenChange={(open) => {
+            if (merchantModeForgotPinSubmitting) {
+              return;
+            }
+            setMerchantModeForgotPinOpen(open);
+          }}
+        >
+          <DialogContent aria-describedby={undefined}>
+            <DialogHeader>
+              <DialogTitle>
+                <span className="inline-flex items-center gap-1.5">
+                  Forgot your PIN?
+                  <InfoTip>
+                    Click here to inform Tech Support, and we will be back to you shortly.
+                  </InfoTip>
+                </span>
+              </DialogTitle>
+            </DialogHeader>
+
+            {merchantModeForgotPinError ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+                {merchantModeForgotPinError}
+              </p>
+            ) : null}
+            {merchantModeForgotPinMessage ? (
+              <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700 dark:border-green-900/60 dark:bg-green-950/30 dark:text-green-300">
+                {merchantModeForgotPinMessage}
               </p>
             ) : null}
 
-            {deleteAccountError ? (
-              <p className="rounded-xl border border-red-400/40 bg-red-100/70 px-3 py-2 text-red-700 dark:bg-red-500/10 dark:text-red-200">
-                {deleteAccountError}
-              </p>
-            ) : null}
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={deleteAccountSubmitting}
-              onClick={closeDeleteAccountDialog}
-            >
-              Keep account
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={deleteAccountSubmitting}
-              onClick={() => {
-                void handleDeleteAccount();
-              }}
-            >
-              {deleteAccountSubmitting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {deleteAccountPhase === "sweeping"
-                    ? "Transferring SFLuv..."
-                    : "Submitting deletion..."}
-                </>
-              ) : (
-                "Confirm delete"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={merchantModeForgotPinOpen}
-        onOpenChange={(open) => {
-          if (merchantModeForgotPinSubmitting) {
-            return;
-          }
-          setMerchantModeForgotPinOpen(open);
-        }}
-      >
-        <DialogContent aria-describedby={undefined}>
-          <DialogHeader>
-            <DialogTitle>
-              <span className="inline-flex items-center gap-1.5">
-                Forgot your PIN?
-                <InfoTip>
-                  Click here to inform Tech Support, and we will be back to you shortly.
-                </InfoTip>
-              </span>
-            </DialogTitle>
-          </DialogHeader>
-
-          {merchantModeForgotPinError ? (
-            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
-              {merchantModeForgotPinError}
-            </p>
-          ) : null}
-          {merchantModeForgotPinMessage ? (
-            <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700 dark:border-green-900/60 dark:bg-green-950/30 dark:text-green-300">
-              {merchantModeForgotPinMessage}
-            </p>
-          ) : null}
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={merchantModeForgotPinSubmitting}
-              onClick={() => setMerchantModeForgotPinOpen(false)}
-            >
-              Close
-            </Button>
-            <Button
-              type="button"
-              className="bg-[#eb6c6c] hover:bg-[#d55c5c]"
-              disabled={merchantModeForgotPinSubmitting}
-              onClick={() => {
-                void handleRequestMerchantModePinHelp();
-              }}
-            >
-              {merchantModeForgotPinSubmitting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Informing Tech Support...
-                </>
-              ) : (
-                "Inform Tech Support"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={merchantModeForgotPinSubmitting}
+                onClick={() => setMerchantModeForgotPinOpen(false)}
+              >
+                Close
+              </Button>
+              <Button
+                type="button"
+                className="bg-[#eb6c6c] hover:bg-[#d55c5c]"
+                disabled={merchantModeForgotPinSubmitting}
+                onClick={() => {
+                  void handleRequestMerchantModePinHelp();
+                }}
+              >
+                {merchantModeForgotPinSubmitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Informing Tech Support...
+                  </>
+                ) : (
+                  "Inform Tech Support"
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </Tabs>
   );
 }

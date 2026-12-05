@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PageHeader, pageTabsListClass } from "@/components/page-header"
 import { WorkflowDetailsModal } from "@/components/workflows/workflow-details-modal"
 import { formatStatusLabel } from "@/lib/status-labels"
 import { formatWorkflowDisplayStatus } from "@/lib/workflow-status"
@@ -657,25 +658,25 @@ export default function VoterPage() {
   }
 
   return (
-    <div className="container mx-auto space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Voter Panel</h1>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
-          <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      <Tabs value={activeTab} onValueChange={(value) => handleTabChange(value as VoterTab)} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-2 p-1 sm:grid-cols-4">
-          <TabsTrigger value="workflow-votes">Workflow Votes ({pendingCount})</TabsTrigger>
-          <TabsTrigger value="edit-votes">Edit Votes ({pendingEditCount})</TabsTrigger>
-          <TabsTrigger value="deletion-votes">Deletion Votes ({pendingDeletionCount})</TabsTrigger>
-          <TabsTrigger value="active-workflows">Active Workflows</TabsTrigger>
-        </TabsList>
+    <Tabs value={activeTab} onValueChange={(value) => handleTabChange(value as VoterTab)}>
+      <PageHeader
+        title="Voter Panel"
+        tabs={
+          <TabsList className={pageTabsListClass}>
+            <TabsTrigger value="workflow-votes">Workflow Votes ({pendingCount})</TabsTrigger>
+            <TabsTrigger value="edit-votes">Edit Votes ({pendingEditCount})</TabsTrigger>
+            <TabsTrigger value="deletion-votes">Deletion Votes ({pendingDeletionCount})</TabsTrigger>
+            <TabsTrigger value="active-workflows">Active Workflows</TabsTrigger>
+          </TabsList>
+        }
+      />
+      <div className="container mx-auto space-y-6">
+        {error && (
+          <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
 
         <TabsContent value="workflow-votes">
           <Card>
@@ -1076,88 +1077,88 @@ export default function VoterPage() {
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
 
-      <WorkflowDetailsModal
-        workflow={detailWorkflow}
-        open={detailOpen}
-        onOpenChange={(open) => {
-          setDetailOpen(open)
-          if (!open) {
-            setDetailEditProposal(null)
-            setDetailDeletionProposal(null)
-          }
-        }}
-        loading={detailLoading}
-        hideSubmissionData={detailSource !== "active-workflows"}
-        renderWorkflowActions={
-          detailSource === "active-workflows"
-            ? (workflow) => {
-                const targetType = getDeletionTargetType(workflow)
-                const pending = hasPendingDeletionProposal(workflow, targetType)
-                const createSubmitting = submittingId === `deletion:create:${workflow.id}`
-                return (
-                  <div className="space-y-2 rounded-md border bg-secondary/30 p-3">
-                    <p className="text-xs text-muted-foreground">
-                      {targetType === "series"
-                        ? "Deletion proposal will target the full workflow series."
-                        : "Deletion proposal will target only this workflow."}
-                    </p>
-                    <Button
-                      className="w-full sm:w-auto"
-                      size="sm"
-                      onClick={() => void proposeDeletionFromActiveWorkflow(workflow)}
-                      disabled={Boolean(submittingId) || pending}
-                    >
-                      {createSubmitting
-                        ? "Submitting..."
-                        : pending
-                          ? targetType === "series"
-                            ? "Series Deletion Proposed"
-                            : "Workflow Deletion Proposed"
-                          : "Propose Deletion Vote"}
-                    </Button>
-                  </div>
-                )
-              }
-            : detailSource === "edit-votes" && detailEditProposal
-              ? () => (
-                  <div className="space-y-2 rounded-md border bg-secondary/30 p-3 text-sm">
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span>
-                        Votes: {detailEditProposal.votes.approve} approve / {detailEditProposal.votes.deny} deny (
-                        {detailEditProposal.votes.votes_cast}/{detailEditProposal.votes.total_voters})
-                      </span>
-                      <span>Created: {new Date(detailEditProposal.created_at * 1000).toLocaleString()}</span>
+        <WorkflowDetailsModal
+          workflow={detailWorkflow}
+          open={detailOpen}
+          onOpenChange={(open) => {
+            setDetailOpen(open)
+            if (!open) {
+              setDetailEditProposal(null)
+              setDetailDeletionProposal(null)
+            }
+          }}
+          loading={detailLoading}
+          hideSubmissionData={detailSource !== "active-workflows"}
+          renderWorkflowActions={
+            detailSource === "active-workflows"
+              ? (workflow) => {
+                  const targetType = getDeletionTargetType(workflow)
+                  const pending = hasPendingDeletionProposal(workflow, targetType)
+                  const createSubmitting = submittingId === `deletion:create:${workflow.id}`
+                  return (
+                    <div className="space-y-2 rounded-md border bg-secondary/30 p-3">
+                      <p className="text-xs text-muted-foreground">
+                        {targetType === "series"
+                          ? "Deletion proposal will target the full workflow series."
+                          : "Deletion proposal will target only this workflow."}
+                      </p>
+                      <Button
+                        className="w-full sm:w-auto"
+                        size="sm"
+                        onClick={() => void proposeDeletionFromActiveWorkflow(workflow)}
+                        disabled={Boolean(submittingId) || pending}
+                      >
+                        {createSubmitting
+                          ? "Submitting..."
+                          : pending
+                            ? targetType === "series"
+                              ? "Series Deletion Proposed"
+                              : "Workflow Deletion Proposed"
+                            : "Propose Deletion Vote"}
+                      </Button>
                     </div>
-                    {detailEditProposal.reason ? (
-                      <p className="whitespace-pre-wrap">{detailEditProposal.reason}</p>
-                    ) : (
-                      <p className="text-muted-foreground">No proposal reason provided.</p>
-                    )}
-                  </div>
-                )
-              : detailSource === "deletion-votes" && detailDeletionProposal
+                  )
+                }
+              : detailSource === "edit-votes" && detailEditProposal
                 ? () => (
                     <div className="space-y-2 rounded-md border bg-secondary/30 p-3 text-sm">
                       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        <span>Target: {detailDeletionProposal.target_type === "series" ? "Entire Series" : "Single Workflow"}</span>
                         <span>
-                          Votes: {detailDeletionProposal.votes.approve} approve / {detailDeletionProposal.votes.deny} deny (
-                          {detailDeletionProposal.votes.votes_cast}/{detailDeletionProposal.votes.total_voters})
+                          Votes: {detailEditProposal.votes.approve} approve / {detailEditProposal.votes.deny} deny (
+                          {detailEditProposal.votes.votes_cast}/{detailEditProposal.votes.total_voters})
                         </span>
-                        <span>Created: {new Date(detailDeletionProposal.created_at * 1000).toLocaleString()}</span>
+                        <span>Created: {new Date(detailEditProposal.created_at * 1000).toLocaleString()}</span>
                       </div>
-                      {detailDeletionProposal.reason ? (
-                        <p className="whitespace-pre-wrap">{detailDeletionProposal.reason}</p>
+                      {detailEditProposal.reason ? (
+                        <p className="whitespace-pre-wrap">{detailEditProposal.reason}</p>
                       ) : (
                         <p className="text-muted-foreground">No proposal reason provided.</p>
                       )}
                     </div>
                   )
-                : undefined
-        }
-      />
-    </div>
+                : detailSource === "deletion-votes" && detailDeletionProposal
+                  ? () => (
+                      <div className="space-y-2 rounded-md border bg-secondary/30 p-3 text-sm">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                          <span>Target: {detailDeletionProposal.target_type === "series" ? "Entire Series" : "Single Workflow"}</span>
+                          <span>
+                            Votes: {detailDeletionProposal.votes.approve} approve / {detailDeletionProposal.votes.deny} deny (
+                            {detailDeletionProposal.votes.votes_cast}/{detailDeletionProposal.votes.total_voters})
+                          </span>
+                          <span>Created: {new Date(detailDeletionProposal.created_at * 1000).toLocaleString()}</span>
+                        </div>
+                        {detailDeletionProposal.reason ? (
+                          <p className="whitespace-pre-wrap">{detailDeletionProposal.reason}</p>
+                        ) : (
+                          <p className="text-muted-foreground">No proposal reason provided.</p>
+                        )}
+                      </div>
+                    )
+                  : undefined
+          }
+        />
+      </div>
+    </Tabs>
   )
 }

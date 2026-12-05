@@ -66,6 +66,16 @@ func (s *oauthStore) storeLoginState(ctx context.Context, state string, rec logi
 	return err
 }
 
+// peekLoginScope reads a pending sign-in's scope without using it up, so the
+// sign-in page can say which endpoint it's for.
+func (s *oauthStore) peekLoginScope(ctx context.Context, state string) (string, error) {
+	var scope string
+	err := s.db.QueryRow(ctx, `
+		SELECT scope FROM admin_mcp_oauth_login_states WHERE state_hash = $1 AND expires_at > NOW();
+	`, hashToken(state)).Scan(&scope)
+	return scope, err
+}
+
 // consumeLoginState atomically fetches and deletes a login state, enforcing
 // single use and expiry.
 func (s *oauthStore) consumeLoginState(ctx context.Context, state string) (loginStateRecord, error) {
@@ -139,6 +149,22 @@ func (s *oauthStore) validateAccessToken(ctx context.Context, token string) (str
 		return "", err
 	}
 	return userDID, nil
+}
+
+// validateAccessTokenScoped is validateAccessToken that also returns the
+// token's scope, so each endpoint can refuse the other's tokens.
+func (s *oauthStore) validateAccessTokenScoped(ctx context.Context, token string) (string, string, error) {
+	var userDID, scope string
+	err := s.db.QueryRow(ctx, `
+		UPDATE admin_mcp_oauth_tokens
+		SET last_used_at = NOW()
+		WHERE token_hash = $1 AND expires_at > NOW() AND revoked_at IS NULL
+		RETURNING user_did, scope;
+	`, hashToken(token)).Scan(&userDID, &scope)
+	if err != nil {
+		return "", "", err
+	}
+	return userDID, scope, nil
 }
 
 type refreshRecord struct {

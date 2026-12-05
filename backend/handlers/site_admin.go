@@ -72,7 +72,7 @@ func (a *AppService) siteServerError(w http.ResponseWriter, what string, err err
 // Website editor, otherwise whichever per-part credentials they hold.
 func (a *AppService) SiteCapabilitiesFor(ctx context.Context, userId string) structs.SiteCapabilities {
 	if a.IsAdmin(ctx, userId) {
-		return structs.SiteCapabilities{Banner: true, Financials: true, Forms: true, PastEvents: true, LiveEvents: true, Resources: true}
+		return structs.SiteCapabilities{Banner: true, Financials: true, Forms: true, PastEvents: true, LiveEvents: true, Resources: true, Partners: true}
 	}
 	held, err := a.db.GetActiveCredentialTypesForUser(ctx, userId)
 	if err != nil {

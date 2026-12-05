@@ -368,7 +368,7 @@ export function OrganizationManagement() {
       <CardHeader className="gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <CardTitle className="flex items-center gap-2 text-xl">
+            <CardTitle className="flex items-center gap-2 text-2xl">
               <Building2 className="h-6 w-6" />
               Organizations
             </CardTitle>

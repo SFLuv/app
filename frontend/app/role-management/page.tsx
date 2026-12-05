@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { PageHeader, pageTabsListClass } from "@/components/page-header"
 import { MerchantManagement } from "@/components/role-management/merchant-management"
 import { OrganizerManagement } from "@/components/role-management/organizer-management"
 import { BlacklistedUsers } from "@/components/role-management/blacklisted-users"
@@ -41,27 +42,26 @@ export default function RoleManagementPage() {
   }
 
   return (
-    <div className="space-y-section">
-      <div>
-        <h1 className="text-3xl font-bold text-black dark:text-white">Role Management</h1>
-      </div>
-
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="merchants">Merchant Management</TabsTrigger>
-          <TabsTrigger value="organizers">Organizer Management</TabsTrigger>
-          <TabsTrigger value="blacklisted">Blacklisted Users</TabsTrigger>
-        </TabsList>
-        <TabsContent value="merchants" className="mt-6">
-          <MerchantManagement />
-        </TabsContent>
-        <TabsContent value="organizers" className="mt-6">
-          <OrganizerManagement />
-        </TabsContent>
-        <TabsContent value="blacklisted" className="mt-6">
-          <BlacklistedUsers />
-        </TabsContent>
-      </Tabs>
-    </div>
+    <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <PageHeader
+        title="Role Management"
+        tabs={
+          <TabsList className={pageTabsListClass}>
+            <TabsTrigger value="merchants">Merchant Management</TabsTrigger>
+            <TabsTrigger value="organizers">Organizer Management</TabsTrigger>
+            <TabsTrigger value="blacklisted">Blacklisted Users</TabsTrigger>
+          </TabsList>
+        }
+      />
+      <TabsContent value="merchants">
+        <MerchantManagement />
+      </TabsContent>
+      <TabsContent value="organizers">
+        <OrganizerManagement />
+      </TabsContent>
+      <TabsContent value="blacklisted">
+        <BlacklistedUsers />
+      </TabsContent>
+    </Tabs>
   )
 }

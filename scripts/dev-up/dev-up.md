@@ -50,3 +50,21 @@ Two fallbacks, both landing on a working stack rather than a broken one:
 Editing the frontend now needs a rebuild to show up. Run `--no-frontend` and
 `cd frontend && npm run dev` by hand when working on it.
 
+## The CRM's Gmail is a mock
+
+The backend runs with `CRM_MAIL_PROVIDER=mock`. It serves Google sign-in and the Gmail API itself, at
+`http://localhost:8080/dev/gmail/`, so the CRM inbox works with no Google account.
+
+1. **Connect.** Connecting Gmail in the CRM opens a mock sign-in page. Pick or type any address; a sfluv.org one is
+   accepted, and others are refused as in production.
+2. **The mailbox.** It's seeded with conversations, attachments, spam, drafts and labels. Mail sent to the mock's
+   correspondents gets a reply about 45 seconds later.
+3. **Controls.** The page at that address (menu option 5) delivers new mail, revokes a connection so the CRM asks to
+   reconnect, rate-limits a mailbox, or resets it.
+4. **Contacts.** The same page offers the correspondents as a CSV. Import it in the CRM so the inbox has contacts to
+   suggest and link.
+
+Mailboxes and connections persist in `tmp/mock-gmail.json`. The key that seals connections is minted once into
+`tmp/connectors.key`. Set `CRM_MAIL_PROVIDER=google` and `CRM_GOOGLE_CLIENT_ID`/`CRM_GOOGLE_CLIENT_SECRET` in `.dev.env`
+to use real Gmail instead.
+

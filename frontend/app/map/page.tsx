@@ -13,6 +13,7 @@ import { Location } from "@/types/location"
 import { useRouter, useSearchParams } from "next/navigation"
 import { buildMerchantRedirectPath } from "@/lib/redeem-link"
 import { isAddress } from "viem"
+import { cn } from "@/lib/utils"
 
 const LocationMapPageContent = memo(function LocationMapPageContent() {
   const search = useSearchParams()
@@ -67,6 +68,10 @@ const LocationMapPageContent = memo(function LocationMapPageContent() {
     }))
   }
 
+  // Embedded without the app's frame (?sidebar=false) there is no fixed page
+  // height to fill.
+  const embedded = search.get("sidebar") === "false"
+
   if (isInitialLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -76,7 +81,14 @@ const LocationMapPageContent = memo(function LocationMapPageContent() {
   }
 
   return (
-    <div className={`mx-auto w-full max-w-6xl space-y-3 sm:space-y-4 ${search.get("sidebar") === "false" ? "px-gutter py-section" : ""}`}>
+    // Inside the app the page fills the screen from md up, and the map takes
+    // whatever height the title leaves it.
+    <div
+      className={cn(
+        "mx-auto w-full max-w-6xl space-y-3 sm:space-y-4",
+        embedded ? "px-gutter py-section" : "md:flex md:h-full md:flex-col md:gap-4 md:space-y-0",
+      )}
+    >
       {/*
         The type filter sits on the title line rather than over the map: it
         acts on the whole page, and the running count it used to sit beside is
@@ -109,6 +121,7 @@ const LocationMapPageContent = memo(function LocationMapPageContent() {
         beside it, which is what the List View tab existed to provide.
       */}
       <MapView
+        fill={!embedded}
         locations={mapLocations}
         selectedLocationType={selectedLocationType}
         onSelectLocation={handleSelectLocation}

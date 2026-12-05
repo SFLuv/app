@@ -22,8 +22,8 @@ Waivers can also be required at volunteer event signup: see
 ## Permissions
 
 Private credential types (nobody can request them for themselves), granted and
-revoked like any other credential from Admin → Improvers → Manage Improver →
-Credentials, so only improvers can hold them:
+revoked like any other credential from Admin → Users → the person's window →
+Improver → Credentials, so only improvers can hold them:
 
 | Credential | Grants |
 |---|---|
@@ -35,10 +35,15 @@ Credentials, so only improvers can hold them:
 | `website_live_events` | live events: cover photos and galleries on upcoming volunteer events |
 | `website_resources` | the Resources page: How to videos, books, podcasts, technical links |
 
+The partner carousel (the logos scrolling on sfluv.org) is on this page too, under
+**Partners**, for admins only: its routes are admin routes and no credential
+grants it. It used to be a tab of the Admin Panel; `/admin?tab=partners` now
+lands here.
+
 The six per-part credentials have `parent_value = 'website_editor'`, so the
 grant menu shows them in a submenu under Website editor. `parent_value`
 (migration 1.63) is a general feature of credential types, set from the
-Credential types tab ("List under"); it only groups the menu and never implies
+Admin Panel's Workflows → Credential types ("List under"); it only groups the menu and never implies
 holding one credential because of another. The website code is what treats
 `website_editor` as covering every part.
 

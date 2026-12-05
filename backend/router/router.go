@@ -155,7 +155,7 @@ func New(s *handlers.BotService, a *handlers.AppService, p *handlers.PonderServi
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins(),
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "Access-Token", "X-Admin-Key", "X-SFLUV-Client-Platform", "X-SFLUV-Client-Version", "X-SFLUV-Client-Build", "X-SFLUV-Client-Installation", "X-Request-Id"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "Access-Token", "X-Admin-Key", "X-SFLUV-Client-Platform", "X-SFLUV-Client-Version", "X-SFLUV-Client-Build", "X-SFLUV-Client-Installation", "X-Request-Id", "X-CRM-Warp"},
 		ExposedHeaders:   []string{"Link", "X-SFLUV-Auth-Reason", "X-Request-Id"},
 		AllowCredentials: false,
 		MaxAge:           300,
@@ -177,6 +177,9 @@ func New(s *handlers.BotService, a *handlers.AppService, p *handlers.PonderServi
 	// forwarding so a developer pranking into a merchant sees the gate that
 	// merchant sees, which is the only way to look at it without an account.
 	r.Use(merchantOnboardingGate(a))
+
+	// After every middleware: chi refuses middleware added after a route.
+	mountMockGmail(r)
 
 	// Admin MCP endpoint + its OAuth authorization server. It authenticates
 	// itself (OAuth access token bound to a SFLUV user DID + live admin check)
@@ -210,6 +213,7 @@ func New(s *handlers.BotService, a *handlers.AppService, p *handlers.PonderServi
 	AddNotificationRoutes(r, a)
 	AddSupportRoutes(r, a)
 	AddProtocolRoutes(r, a)
+	AddCRMRoutes(r, a)
 
 	return r
 }
@@ -254,6 +258,9 @@ func AddOrganizationRoutes(r *chi.Mux, a *handlers.AppService, s *handlers.BotSe
 	r.Get("/organizations/mine/permissions", withActiveAuth(a.GetOrganizationPermissions, a))
 	r.Put("/organizations/mine/permissions", withActiveAuth(a.SetOrganizationMemberPermissions, a))
 	r.Put("/organizations/mine/permissions/administrative", withActiveAuth(a.SetOrganizationMemberAdministrative, a))
+	// The CRM section of the same screen: house admins grant it, and only the
+	// superadmin grants or removes CRM admin. The handler enforces both.
+	r.Put("/organizations/mine/permissions/crm", withActiveAuth(a.SetOrganizationMemberCRM, a))
 
 	// Which members receive which sets of internal alerts. Same shape as the
 	// permissions pair above, and for the same reason: a member may read this
@@ -355,6 +362,12 @@ func AddVolunteerEventRoutes(r *chi.Mux, s *handlers.BotService) {
 	r.Post("/volunteer-events/{id}/signup", s.SignUpForVolunteerEvent)
 	r.Delete("/volunteer-events/{id}/signup", withAuth(s.CancelVolunteerEventSignup))
 	r.Get("/volunteer-events/mine", withAuth(s.GetMyVolunteerEvents))
+
+	// Event surveys: the third scan of an event's QR code. Signed in only, and
+	// matched to the person by their own wallets. See docs/features/event-surveys.md.
+	r.Get("/event-surveys/by-code/{code}", withAuth(s.GetEventSurveyByCode))
+	r.Get("/event-surveys/{event_id}", withAuth(s.GetEventSurvey))
+	r.Post("/event-surveys/{event_id}/responses", withAuth(s.SubmitEventSurvey))
 }
 
 // AddVolunteerListRoutes mounts the volunteer email list token flows and the
@@ -401,6 +414,14 @@ func AddBotRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppService) {
 	r.Delete("/events/{event}", withAdmin(s.DeleteEvent, a))
 	r.Get("/events", withAdmin(s.GetEvents, a))
 	r.Post("/redeem", s.Redeem)
+
+	// Event surveys, admin side: attach/replace/remove, and the responses.
+	r.Get("/admin/volunteer-events/{id}/survey", withAdmin(a.AdminGetEventSurveyLink, a))
+	// v1.1: an event links to a library survey ({survey_id, apply_to_series}).
+	r.Put("/admin/volunteer-events/{id}/survey", withAdmin(a.AdminAttachEventSurvey, a))
+	r.Delete("/admin/volunteer-events/{id}/survey", withAdmin(s.AdminDeleteEventSurvey, a))
+	r.Get("/admin/volunteer-events/{id}/survey/responses", withAdmin(s.AdminGetEventSurveyResponses, a))
+	r.Get("/admin/volunteer-events/{id}/survey/responses.csv", withAdmin(s.AdminDownloadEventSurveyResponses, a))
 	r.Post("/drain", withAdmin(s.Drain, a))
 	r.Get("/balance", withAdmin(s.RemainingBalance, a))
 	r.Get("/faucet/balance", withAdmin(s.FaucetBalance, a))
@@ -470,6 +491,16 @@ func AddAdminRoutes(r *chi.Mux, s *handlers.AppService) {
 	r.Delete("/admin/volunteer-events/photos/{photo_id}", withAdmin(s.AdminDeleteVolunteerEventPhoto, s))
 
 	// Partner carousel shown on the public marketing site.
+	// The survey library: every organization's surveys, and SFLuv's own.
+	r.Get("/admin/surveys", withAdmin(s.AdminListSurveys, s))
+	r.Post("/admin/surveys", withAdmin(s.AdminCreateSurvey, s))
+	r.Get("/admin/surveys/{id}", withAdmin(s.AdminGetSurvey, s))
+	r.Put("/admin/surveys/{id}", withAdmin(s.AdminUpdateSurvey, s))
+	r.Post("/admin/surveys/{id}/archive", withAdmin(s.AdminArchiveSurvey, s))
+	r.Post("/admin/surveys/{id}/bonus-review", withAdmin(s.AdminReviewSurveyBonus, s))
+	r.Get("/admin/surveys/{id}/responses", withAdmin(s.AdminSurveyResponses, s))
+	r.Get("/admin/surveys/{id}/responses.csv", withAdmin(s.AdminSurveyResponsesCSV, s))
+
 	r.Get("/admin/partners", withAdmin(s.AdminGetPartners, s))
 	r.Post("/admin/partners", withAdmin(s.AdminCreatePartner, s))
 	r.Put("/admin/partners/order", withAdmin(s.AdminReorderPartners, s))
@@ -502,6 +533,17 @@ func AddAffiliateRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppServi
 	r.Post("/affiliates/volunteer-events/{id}/blast", withCapability(structs.CapAffiliateVolunteersMsg, a.AffiliateSendEventBlast, a))
 	r.Post("/affiliates/volunteer-events/{id}/blast/preview", withCapability(structs.CapAffiliateVolunteersMsg, a.PreviewEventBlast, a))
 	r.Post("/affiliates/volunteer-events/{id}/blast/images", withCapability(structs.CapAffiliateVolunteersMsg, a.UploadEventBlastImage, a))
+
+	// The survey library, scoped to the affiliate's organization.
+	r.Get("/affiliates/surveys", withCapability(structs.CapAffiliateEventsView, a.AffiliateListSurveys, a))
+	r.Post("/affiliates/surveys", withCapability(structs.CapAffiliateEventsManage, a.AffiliateCreateSurvey, a))
+	r.Get("/affiliates/surveys/{id}", withCapability(structs.CapAffiliateEventsView, a.AffiliateGetSurvey, a))
+	r.Put("/affiliates/surveys/{id}", withCapability(structs.CapAffiliateEventsManage, a.AffiliateUpdateSurvey, a))
+	r.Post("/affiliates/surveys/{id}/archive", withCapability(structs.CapAffiliateEventsManage, a.AffiliateArchiveSurvey, a))
+	r.Get("/affiliates/surveys/{id}/responses", withCapability(structs.CapAffiliateEventsView, a.AffiliateSurveyResponses, a))
+	r.Get("/affiliates/surveys/{id}/responses.csv", withCapability(structs.CapAffiliateEventsView, a.AffiliateSurveyResponsesCSV, a))
+	r.Get("/affiliates/volunteer-events/{id}/survey", withCapability(structs.CapAffiliateEventsView, a.AffiliateGetEventSurveyLink, a))
+	r.Put("/affiliates/volunteer-events/{id}/survey", withCapability(structs.CapAffiliateEventsManage, a.AffiliateAttachEventSurvey, a))
 
 	r.Get("/affiliates/{user_id}", withCapability(structs.CapAffiliateEventsView, a.GetAffiliate, a))
 }

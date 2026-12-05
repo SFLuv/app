@@ -18,6 +18,14 @@ type adminAuthority interface {
 
 var _ adminAuthority = (*handlers.AppService)(nil)
 
+// crmAuthority decides who may connect an agent to the CRM: someone holding
+// the CRM agents permission, checked live like admin is.
+type crmAuthority interface {
+	CRMAgentAllowed(ctx context.Context, id string) bool
+}
+
+var _ crmAuthority = (*handlers.AppService)(nil)
+
 // bearerToken extracts the token from `Authorization: Bearer <token>`. It never
 // reads query strings (which leak into logs/history).
 func bearerToken(r *http.Request) string {

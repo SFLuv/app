@@ -119,6 +119,12 @@ interface MapViewProps {
   onSelectLocation: (location: Location) => void
   userLocation: UserLocation
   setUserLocation: (userLocation: UserLocation) => void
+  /**
+   * From md up, fill the height the page gives it instead of a fixed share of
+   * the screen. Needs a parent with a set height (the app's page area); an
+   * embed without the app's frame leaves it off.
+   */
+  fill?: boolean
 }
 
 export function MapView({
@@ -127,9 +133,16 @@ export function MapView({
   onSelectLocation,
   userLocation,
   setUserLocation: _setUserLocation,
+  fill = false,
 }: MapViewProps) {
   const { mapLocationsStatus } = useLocation()
-  const mapHeightClass = "h-[calc(100svh-320px)] sm:h-[calc(100svh-300px)]"
+  // Phones get a share of the screen, capped so the list below stays in
+  // reach. A laptop or desktop fills the page instead: capped, the map came
+  // out short and wide.
+  const mapHeightClass = cn(
+    "h-[calc(100svh-320px)] max-h-[560px] min-h-[280px] sm:h-[calc(100svh-300px)] sm:min-h-[340px]",
+    fill && "md:h-full md:max-h-none",
+  )
   // One clock for every pin and every row. Ticking it re-renders them once a
   // minute, which is what recolours a merchant the moment they shut.
   const now = useMinuteTick()
@@ -166,7 +179,7 @@ export function MapView({
   const showListOnMobile = mobileView === "list"
 
   return (
-    <div className="space-y-3 px-1 pt-1">
+    <div className={cn("space-y-3 px-1 pt-1", fill && "md:flex md:min-h-0 md:flex-1 md:flex-col md:space-y-0")}>
       {/*
         Below md the merchant list cannot sit beside the map without starving
         both, so it takes the map's place instead and this chooses between
@@ -203,14 +216,14 @@ export function MapView({
         </button>
       </div>
 
-      <Card className="overflow-hidden rounded-2xl border shadow-sm">
-        <CardContent className="overflow-hidden rounded-2xl p-2">
+      <Card className={cn("overflow-hidden rounded-2xl border shadow-sm", fill && "md:flex md:min-h-0 md:flex-1 md:flex-col")}>
+        <CardContent className={cn("overflow-hidden rounded-2xl p-2", fill && "md:min-h-0 md:flex-1")}>
           {/*
             Desktop splits the card: the map takes roughly two thirds and the
             merchant list the rest. Below md the list would leave the map too
             narrow to be a map, so it drops away and the map takes the width.
           */}
-          <div className={`${mapHeightClass} flex max-h-[560px] min-h-[280px] w-full gap-2 sm:min-h-[340px]`}>
+          <div className={cn(mapHeightClass, "flex w-full gap-2")}>
             <div
               className={cn(
                 "h-full min-w-0 flex-1 overflow-hidden rounded-xl bg-muted/30",

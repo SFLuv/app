@@ -2954,6 +2954,71 @@ var schemaMigrations = []SchemaMigration{
 			return migrateEventWaivers(ctx, pools)
 		},
 	},
+	{
+		// 1.90-1.96: the CRM (pjol/crm), written as 1.89-1.95 and moved up one
+		// when merged with main: 1.89 is event waivers, already live.
+		Version:     "1.90",
+		Description: "crm: the audit trail for CRM permissions, admin warps and agent access",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMBase(ctx, pools)
+		},
+	},
+	{
+		Version:     "1.91",
+		Description: "crm: organizations, contacts and deals, pipelines, sharing, the timeline, custom fields, tags and saved views",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMRecords(ctx, pools)
+		},
+	},
+	{
+		Version:     "1.92",
+		Description: "crm: warp sessions, a CRM admin working as somebody, shown to them afterwards",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMWarp(ctx, pools)
+		},
+	},
+	{
+		Version:     "1.93",
+		Description: "crm: connected Gmail accounts, linked threads, templates and mail settings",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMMail(ctx, pools)
+		},
+	},
+	{
+		Version:     "1.94",
+		Description: "crm: SFLUV items (users, organizations, merchants, workflows…) attached to CRM records",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMItemLinks(ctx, pools)
+		},
+	},
+	{
+		Version:     "1.95",
+		Description: "crm: email groups, mass email, unsubscribes and email images",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMEmail(ctx, pools)
+		},
+	},
+	{
+		Version:     "1.96",
+		Description: "crm: donor pipeline, and deal amounts in dollars only",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMDonorPipeline(ctx, pools)
+		},
+	},
+	{
+		Version:     "1.97",
+		Description: "event surveys: a feedback survey on a volunteer event, opened by rescanning its QR code, with a bonus for answering",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateEventSurveys(ctx, pools)
+		},
+	},
+	{
+		Version:     "1.98",
+		Description: "survey library: surveys as their own records, attachable to many events; v1 per-event surveys moved in",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateSurveyLibrary(ctx, pools)
+		},
+	},
 }
 
 // migrateW9TINMismatchCount adds the count of failed TIN matches per filing.

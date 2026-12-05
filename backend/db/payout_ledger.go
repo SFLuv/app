@@ -242,6 +242,7 @@ const (
 	PayoutSourceWorkflowStep    = "workflow_step"
 	PayoutSourceWorkflowManager = "workflow_manager"
 	PayoutSourceAdminManual     = "admin_manual"
+	PayoutSourceEventSurvey     = "event_survey"
 	PayoutSourceHistorical      = "historical_ponder"
 )
 

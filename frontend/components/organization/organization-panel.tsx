@@ -17,6 +17,7 @@ import { LogoCropModal } from "./logo-crop-modal"
 import { formatCredentialLabel } from "@/lib/credential-labels"
 import type { OrgMemberEndpoints, OrganizationView, OrgRoleType } from "@/types/organization"
 import { MemberDirectory } from "@/components/organization/member-directory"
+import { organizationPanels } from "@/lib/organization-panels"
 
 const roleLabels: Record<OrgRoleType, string> = {
   affiliate: "Affiliate",
@@ -25,17 +26,63 @@ const roleLabels: Record<OrgRoleType, string> = {
   issuer: "Issuer",
 }
 
-// Roles whose "settings" are just a link to their working area.
-const roleLinks: Partial<Record<OrgRoleType, { href: string; label: string }>> = {
-  affiliate: { href: "/affiliates", label: "Open affiliate dashboard" },
-  proposer: { href: "/proposer", label: "Open proposer panel" },
-  issuer: { href: "/issuer", label: "Open issuer panel" },
+/**
+ * The organization's panels, the same ones the sidebar lists under My
+ * Organization and by the same rules (lib/organization-panels), so every panel
+ * reachable from the sidebar is reachable from here too.
+ */
+function PanelsCard({ issuerScopes }: { issuerScopes?: string[] }) {
+  const { user } = useApp()
+  const router = useRouter()
+  const panels = organizationPanels(user)
+  if (panels.length === 0) return null
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-lg text-black dark:text-white">Panels</CardTitle>
+        <CardDescription>Where the work of this organization's roles gets done.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2">
+        {panels.map((panel) => {
+          const Icon = panel.icon
+          return (
+            <div key={panel.path} className="flex flex-col gap-3 rounded-lg border p-4">
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Icon className="h-4 w-4" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-black dark:text-white">{panel.title}</p>
+                  <p className="text-sm text-muted-foreground">{panel.description}</p>
+                </div>
+              </div>
+              {panel.role === "issuer" && (issuerScopes?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Award className="h-3.5 w-3.5" /> Issuable:
+                  </span>
+                  {issuerScopes!.map((scope) => (
+                    <Badge key={scope} variant="secondary">
+                      {formatCredentialLabel(scope)}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+              <Button variant="outline" size="sm" className="mt-auto self-start" onClick={() => router.push(panel.path)}>
+                Open
+                <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+              </Button>
+            </div>
+          )
+        })}
+      </CardContent>
+    </Card>
+  )
 }
 
 export function OrganizationPanel() {
   const { authFetch, user } = useApp()
   const { toast } = useToast()
-  const router = useRouter()
   const [view, setView] = useState<OrganizationView | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -180,15 +227,19 @@ export function OrganizationPanel() {
 
   if (!view) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-black dark:text-white">No organization yet</CardTitle>
-          <CardDescription>
-            Request an affiliate, proposer, supervisor, or issuer role to create your organization — or accept an email invite
-            from an existing one.
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <div className="space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-black dark:text-white">No organization yet</CardTitle>
+            <CardDescription>
+              Request an affiliate, proposer, supervisor, or issuer role to create your organization — or accept an email invite
+              from an existing one.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+        {/* Platform admins open these panels without an organization. */}
+        <PanelsCard />
+      </div>
     )
   }
 
@@ -266,52 +317,13 @@ export function OrganizationPanel() {
         </CardHeader>
       </Card>
 
-      {/* Role tools & settings — shown inline per approved role instead of
-          linking out to separate settings tabs. */}
-      {approvedRoles.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base text-black dark:text-white">Role tools</CardTitle>
-            <CardDescription>Settings and shortcuts for this organization's approved roles.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {approvedRoles.map((r) => {
-              const link = roleLinks[r.role_type]
-              return (
-                <div key={r.role_type} className="space-y-3 rounded-lg border p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold">{roleLabels[r.role_type]}</p>
-                    {link && (
-                      <Button variant="outline" size="sm" onClick={() => router.push(link.href)}>
-                        {link.label}
-                        <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
-                      </Button>
-                    )}
-                  </div>
-                  {r.role_type === "issuer" && (view.issuer_scopes?.length ?? 0) > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <Award className="h-3.5 w-3.5" /> Issuable:
-                      </span>
-                      {view.issuer_scopes!.map((scope) => (
-                        <Badge key={scope} variant="secondary">
-                          {formatCredentialLabel(scope)}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </CardContent>
-        </Card>
-      )}
+      <PanelsCard issuerScopes={view.issuer_scopes} />
 
       {/* Role request */}
       {requestableRoles.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base text-black dark:text-white">Request a role</CardTitle>
+            <CardTitle className="text-lg text-black dark:text-white">Request a role</CardTitle>
             <CardDescription>Request additional platform roles for this organization.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap items-end gap-3">
@@ -362,6 +374,7 @@ export function OrganizationPanel() {
           })
         }
         administrativeEndpoint="/organizations/mine/permissions/administrative"
+        crmEndpoint="/organizations/mine/permissions/crm"
         onChanged={() => void load()}
       />
 

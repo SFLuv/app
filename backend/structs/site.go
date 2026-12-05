@@ -475,6 +475,9 @@ type SiteCapabilities struct {
 	PastEvents bool `json:"past_events"`
 	LiveEvents bool `json:"live_events"`
 	Resources  bool `json:"resources"`
+	// Partners is the partner logos on sfluv.org. Admins only: the partner
+	// routes are admin routes.
+	Partners bool `json:"partners"`
 }
 
 // ── Past events (the photo galleries under Volunteers) ───────────────────────

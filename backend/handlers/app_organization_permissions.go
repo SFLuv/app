@@ -52,6 +52,13 @@ type organizationPermissionsResponse struct {
 	CanEdit bool `json:"can_edit"`
 	// CanEditAdministrative is true only for the house organization's superadmin.
 	CanEditAdministrative bool `json:"can_edit_administrative"`
+	// CRM is present only for the house organization.
+	CRM *structs.CapabilityGroup `json:"crm,omitempty"`
+	// CanEditCRM is true for the house organization's admins and superadmin.
+	CanEditCRM bool `json:"can_edit_crm"`
+	// CanGrantCRMAdmin is true only for the house organization's superadmin,
+	// the one person who hands out CRM admin.
+	CanGrantCRMAdmin bool `json:"can_grant_crm_admin"`
 }
 
 // GetOrganizationPermissions returns the catalog and every member's effective
@@ -93,16 +100,21 @@ func (a *AppService) GetOrganizationPermissions(w http.ResponseWriter, r *http.R
 
 	isHouse := org.IsHouse
 	canEditAdministrative := isHouse && role == structs.OrgRoleSuperadmin
+	isOrgAdmin := role == structs.OrgRoleAdmin || role == structs.OrgRoleSuperadmin
 
 	out := organizationPermissionsResponse{
 		Catalog:               catalog,
 		Members:               make([]structs.OrganizationMemberPermissions, 0, len(members)),
-		CanEdit:               role == structs.OrgRoleAdmin || role == structs.OrgRoleSuperadmin,
+		CanEdit:               isOrgAdmin,
 		CanEditAdministrative: canEditAdministrative,
+		CanEditCRM:            isHouse && isOrgAdmin,
+		CanGrantCRMAdmin:      isHouse && role == structs.OrgRoleSuperadmin,
 	}
 	if isHouse {
 		group := structs.AdministrativeCapabilityGroup()
 		out.Administrative = &group
+		crm := structs.CRMCapabilityGroup()
+		out.CRM = &crm
 	}
 
 	for _, member := range members {
@@ -126,7 +138,7 @@ func (a *AppService) GetOrganizationPermissions(w http.ResponseWriter, r *http.R
 		} else {
 			for _, capability := range held {
 				if roleType, known := structs.CapabilityRoleType(capability); known &&
-					roleType != structs.OrgRoleTypeAdministrative {
+					!structs.IsHouseOnlyRoleType(roleType) {
 					entry.Granted = append(entry.Granted, capability)
 				}
 			}
@@ -136,15 +148,24 @@ func (a *AppService) GetOrganizationPermissions(w http.ResponseWriter, r *http.R
 		}
 
 		// Administrative is never inherited and is only disclosed inside the
-		// house organization.
+		// house organization. CRM likewise: the resolved set shows what the
+		// person can do, the stored set is what the screen edits.
 		if isHouse {
 			entry.Administrative = []string{}
+			entry.CRMGranted = []string{}
 			for _, capability := range held {
-				if roleType, known := structs.CapabilityRoleType(capability); known &&
-					roleType == structs.OrgRoleTypeAdministrative {
+				roleType, known := structs.CapabilityRoleType(capability)
+				if !known {
+					continue
+				}
+				switch roleType {
+				case structs.OrgRoleTypeAdministrative:
 					entry.Administrative = append(entry.Administrative, capability)
+				case structs.OrgRoleTypeCRM:
+					entry.CRMGranted = append(entry.CRMGranted, capability)
 				}
 			}
+			entry.CRM = structs.ResolveCRMPermissions(member.Role, entry.CRMGranted).Keys()
 		}
 		out.Members = append(out.Members, entry)
 	}
@@ -207,7 +228,7 @@ func (a *AppService) SetOrganizationMemberPermissions(w http.ResponseWriter, r *
 	}
 	for _, capability := range req.Granted {
 		roleType, known := structs.CapabilityRoleType(capability)
-		if !known || roleType == structs.OrgRoleTypeAdministrative || !slices.Contains(approved, roleType) {
+		if !known || structs.IsHouseOnlyRoleType(roleType) || !slices.Contains(approved, roleType) {
 			http.Error(w, "unknown or unavailable capability: "+capability, http.StatusBadRequest)
 			return
 		}

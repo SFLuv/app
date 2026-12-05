@@ -18,6 +18,19 @@ export default function McpAuthorizePage() {
   const { ready, authenticated, login, getAccessToken } = usePrivy()
 
   const [phase, setPhase] = useState<Phase>("loading")
+  // Which endpoint this sign-in is for: the admin reports or one person's
+  // CRM. Read before signing in so the page says what's being granted.
+  const [audience, setAudience] = useState<"admin" | "crm">("admin")
+  useEffect(() => {
+    if (!loginState) return
+    fetch(`${BACKEND}/oauth/mcp/login-info?login_state=${encodeURIComponent(loginState)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { audience?: string } | null) => {
+        if (data?.audience === "crm") setAudience("crm")
+      })
+      .catch(() => undefined)
+  }, [loginState])
+  const crm = audience === "crm"
   const [message, setMessage] = useState<string>("")
   const startedRef = useRef(false)
 
@@ -25,6 +38,8 @@ export default function McpAuthorizePage() {
     switch (code) {
       case "not_admin":
         return "This SFLUV account is not an admin, so it can't connect an AI agent to admin data."
+      case "not_allowed_crm":
+        return "This SFLUV account doesn't have permission to connect an AI agent to the CRM. An SFLuv organization admin can grant it."
       case "expired_login":
         return "This authorization request expired. Start the connection again from your AI agent."
       case "login_required":
@@ -93,14 +108,16 @@ export default function McpAuthorizePage() {
 
           {(phase === "loading" || phase === "authorizing" || phase === "redirecting") && (
             <p className="mt-3 text-sm text-muted-foreground">
-              {phase === "redirecting" ? "Returning you to your AI agent…" : "Authorizing admin access…"}
+              {phase === "redirecting" ? "Returning you to your AI agent…" : crm ? "Authorizing CRM access…" : "Authorizing admin access…"}
             </p>
           )}
 
           {phase === "need_login" && (
             <>
               <p className="mt-3 text-sm text-muted-foreground">
-                Sign in with your SFLUV admin account to grant your AI agent read-only access to admin data.
+                {crm
+                  ? "Sign in to give your AI agent read-only access to your CRM: your own records and the ones shared with you."
+                  : "Sign in with your SFLUV admin account to grant your AI agent read-only access to admin data."}
               </p>
               <Button className="mt-5 bg-[#eb6c6c] hover:bg-[#d55c5c]" onClick={() => login()}>
                 Sign in to continue
@@ -113,7 +130,9 @@ export default function McpAuthorizePage() {
           )}
 
           <p className="mt-5 text-xs text-muted-foreground">
-            Your agent will only get read-only access, and only while your account remains an admin.
+            {crm
+              ? "Your agent can read but never change, share, send or delete anything, and only while you keep CRM agent access."
+              : "Your agent will only get read-only access, and only while your account remains an admin."}
           </p>
         </div>
       </div>

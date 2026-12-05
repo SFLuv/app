@@ -442,7 +442,7 @@ export function FinancialsEditor() {
       {removed.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-lg">
+            <CardTitle className="flex items-center gap-2 text-xl">
               Recently removed
               <InfoTip>These are hidden from the website. Restore one to put it back.</InfoTip>
             </CardTitle>

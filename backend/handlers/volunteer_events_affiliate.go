@@ -227,7 +227,7 @@ func (a *AppService) AdminApproveVolunteerEvent(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	required := int64(row.Amount) * int64(row.MaxParticipants)
+	required := a.volunteerEventCost(r.Context(), row)
 	funded := a.volunteerFaucetCanCover(r.Context(), required)
 	if !funded {
 		w.WriteHeader(http.StatusBadRequest)
@@ -609,6 +609,20 @@ func (a *AppService) AffiliateUpdateVolunteerEvent(w http.ResponseWriter, r *htt
 		w.WriteHeader(http.StatusBadRequest)
 		w.Write([]byte("could not read event"))
 		return
+	}
+
+	// A survey in the edit must be the organization's own or one SFLuv shares.
+	if req.SurveyId != nil && strings.TrimSpace(*req.SurveyId) != "" {
+		allowed, err := a.affiliateMaySurvey(r.Context(), org.Id, strings.TrimSpace(*req.SurveyId))
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte("that survey isn't available to your organization"))
+			return
+		}
 	}
 
 	if row.ReviewStatus == structs.EventReviewPending {
