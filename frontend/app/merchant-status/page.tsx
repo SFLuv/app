@@ -9,6 +9,7 @@ import { useMemo } from "react"
 import { LocationApplicationStatusCard } from "@/components/merchant/location-application-status"
 import { CancelLocationApplication } from "@/components/merchant/cancel-location-application"
 import { MERCHANT_ONBOARDING_PATH } from "@/lib/merchant-onboarding"
+import { PageHeader } from "@/components/page-header"
 
 export default function MerchantStatusPage() {
   const { user, userLocations, status } = useApp()
@@ -20,9 +21,7 @@ export default function MerchantStatusPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 sm:space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-black dark:text-white sm:text-3xl">Merchant Status</h1>
-      </div>
+      <PageHeader title="Merchant Status" />
 
       {status === "loading" && (
         <div className="flex min-h-[260px] items-center justify-center rounded-lg border bg-card/40">

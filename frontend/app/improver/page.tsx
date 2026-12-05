@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useApp } from "@/context/AppProvider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader, pageTabsListClass } from "@/components/page-header"
+import { AccessRequired } from "@/components/access-required"
 import { Textarea } from "@/components/ui/textarea"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
@@ -3373,16 +3374,7 @@ export default function ImproverPage() {
 
   if (!canUsePanel) {
     return (
-      <div className="container mx-auto space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Improver Access Required</CardTitle>
-            <CardDescription>
-              Your account is not approved for improver access yet. Request it from settings.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      </div>
+      <AccessRequired page="Improver Panel" role="improver" requestable />
     )
   }
 

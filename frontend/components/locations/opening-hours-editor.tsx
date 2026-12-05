@@ -1,17 +1,12 @@
 "use client"
 
-import { Info, Plus, X } from "lucide-react"
+import { Plus, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { InfoTip } from "@/components/ui/info-tip"
 import type { LocationDayHours, LocationHoursInterval } from "@/types/location"
 
 /** Storage order: index 0 is Monday, matching location_hours.weekday. */
@@ -150,26 +145,13 @@ export function OpeningHoursEditor({
           <Label htmlFor="hours-manual" className="cursor-pointer font-medium">
             Set hours manually
           </Label>
-          <TooltipProvider delayDuration={200}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="What setting hours manually does"
-                  className="text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <Info className="h-3.5 w-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-[16rem]">
-                {manual
-                  ? "Kept exactly as entered. The nightly Google check will not change them."
-                  : lastSyncedAt
-                    ? `Refreshed from Google nightly. Last refreshed ${new Date(lastSyncedAt).toLocaleString()}.`
-                    : "Refreshed from Google nightly. Anything entered here can be replaced."}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+          <InfoTip label="What setting hours manually does" contentClassName="max-w-[16rem]">
+            {manual
+              ? "Kept exactly as entered. The nightly Google check will not change them."
+              : lastSyncedAt
+                ? `Refreshed from Google nightly. Last refreshed ${new Date(lastSyncedAt).toLocaleString()}.`
+                : "Refreshed from Google nightly. Anything entered here can be replaced."}
+          </InfoTip>
         </div>
       )}
 

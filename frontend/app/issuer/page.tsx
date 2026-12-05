@@ -13,6 +13,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { InfoTip } from "@/components/ui/info-tip"
+import { AccessRequired } from "@/components/access-required"
+import { PageHeader } from "@/components/page-header"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -234,26 +236,13 @@ export default function IssuerPage() {
 
   if (!canUsePanel) {
     return (
-      <div className="container mx-auto space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              Issuer Access Required
-              <InfoTip>
-                Your account is not approved for credential issuing. Admins can grant issuer role and credential scopes.
-              </InfoTip>
-            </CardTitle>
-          </CardHeader>
-        </Card>
-      </div>
+      <AccessRequired page="Issuer Panel" role="issuer" requestable />
     )
   }
 
   return (
-    <div className="container mx-auto space-y-section">
-      <div>
-        <h1 className="text-3xl font-bold">Issuer Panel</h1>
-      </div>
+    <div className="container mx-auto space-y-6">
+      <PageHeader title="Issuer Panel" />
 
       {error && (
         <div className="flex items-center gap-2 text-red-600 text-sm p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">

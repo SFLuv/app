@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Plus } from "lucide-react"
 import { useOpportunities } from "@/hooks/api/use-opportunities"
 import { useApp } from "@/context/AppProvider"
+import { PageHeader } from "@/components/page-header"
 
 const ITEMS_PER_PAGE = 6
 const isSortOption = (value: string | null): value is SortOption => {
@@ -268,16 +269,16 @@ export default function OpportunitiesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-3">
-        <h1 className="text-3xl font-bold text-black dark:text-white">Volunteer Opportunities</h1>
-        <div className="flex justify-end items-center">
-          {user?.isOrganizer && (
+      <PageHeader
+        title="Volunteer Opportunities"
+        actions={
+          user?.isOrganizer ? (
             <Button onClick={() => setIsCreateModalOpen(true)}>
               <Plus className="mr-2 h-4 w-4" /> Create Opportunity
             </Button>
-          )}
-        </div>
-      </div>
+          ) : null
+        }
+      />
 
       <SearchFilters
         searchQuery={searchQuery}

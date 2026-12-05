@@ -15,6 +15,7 @@ import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useChainConfig } from "@/context/ChainConfigProvider"
+import { PageHeader } from "@/components/page-header"
 
 const ITEMS_PER_PAGE = 10
 type BalanceUpdateResult = "changed" | "unchanged" | "unknown"
@@ -355,37 +356,37 @@ export default function TransactionsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
-        <div className="mx-auto w-full max-w-5xl px-3 py-3 sm:px-6 sm:py-4">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={() => router.back()} className="flex-shrink-0">
-                <ArrowLeft className="h-4 w-4" />
-              </Button>
-              <h1 className="truncate text-lg font-bold text-black dark:text-white sm:text-3xl">
-                Transactions
-              </h1>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-12 h-8 w-fit px-2 text-[11px] sm:ml-0 sm:h-9 sm:px-3 sm:text-xs"
-              onClick={() => setHistoricalModalOpen(true)}
-            >
-              Get Historical Balance
+    <div>
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => router.back()} className="flex-shrink-0" aria-label="Back">
+              <ArrowLeft className="h-4 w-4" />
             </Button>
-          </div>
-          <div className="mt-2 pl-12">
-            <span className="inline-flex items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1 text-[11px] sm:text-xs">
-              <span className="font-medium text-foreground">{wallet?.name || "Wallet"}</span>
-              <span className="font-mono text-muted-foreground">{displayWalletAddress}</span>
-            </span>
-          </div>
-        </div>
-      </div>
+            Transactions
+          </span>
+        }
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 px-2 text-[11px] sm:h-9 sm:px-3 sm:text-xs"
+            onClick={() => setHistoricalModalOpen(true)}
+          >
+            Get Historical Balance
+          </Button>
+        }
+      />
 
-      <div className="mx-auto w-full max-w-5xl space-y-4 px-3 pt-4 sm:space-y-6 sm:px-6 sm:pt-6">
+      <div className="mx-auto w-full max-w-5xl space-y-4 sm:space-y-6">
+        {/* Which wallet these are: data, so it stays on the page. */}
+        <div>
+          <span className="inline-flex items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1 text-[11px] sm:text-xs">
+            <span className="font-medium text-foreground">{wallet?.name || "Wallet"}</span>
+            <span className="font-mono text-muted-foreground">{displayWalletAddress}</span>
+          </span>
+        </div>
+
         <TransactionList
           wallet={walletAddress}
           transactions={transactions}

@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { z } from "zod"
-import { Check, Info, Loader2 } from "lucide-react"
+import { Check, Loader2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -18,12 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { InfoTip } from "@/components/ui/info-tip"
 import {
   OpeningHoursEditor,
   emptyWeek,
@@ -288,7 +283,7 @@ type FieldErrors = Partial<Record<keyof FormValues, string>>
  *
  * Helper text under an input is read once and then becomes furniture the eye
  * skips on every later visit, while still taking the vertical space that pushes
- * the next field off the screen. On hover it costs nothing until it is wanted.
+ * the next field off the screen. Behind the icon it costs nothing until it is wanted.
  *
  * Keep the hint to what somebody cannot work out from the field itself. If it
  * only restates the label, it should not be here at all.
@@ -311,20 +306,9 @@ function LabelWithHint({
         {optional && <span className="ml-1 font-normal text-muted-foreground">(optional)</span>}
       </Label>
       {hint && (
-        <TooltipProvider delayDuration={200}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                aria-label={hint}
-                className="text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <Info className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-[16rem]">{hint}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <InfoTip label={hint} contentClassName="max-w-[16rem]">
+          {hint}
+        </InfoTip>
       )}
     </div>
   )
@@ -1145,22 +1129,12 @@ export function LocationApprovalForm({
                     >
                       Set location hours
                     </Label>
-                    <TooltipProvider delayDuration={200}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            aria-label="We have no hours for this location. Leave unticked to publish none."
-                            className="text-muted-foreground transition-colors hover:text-foreground"
-                          >
-                            <Info className="h-3.5 w-3.5" />
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent className="max-w-[16rem]">
-                          We have no hours for this location. Leave unticked to publish none.
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+                    <InfoTip
+                      label="We have no hours for this location. Leave unticked to publish none."
+                      contentClassName="max-w-[16rem]"
+                    >
+                      We have no hours for this location. Leave unticked to publish none.
+                    </InfoTip>
                   </div>
 
                   <Expand open={settingHours} gap="mt-3">

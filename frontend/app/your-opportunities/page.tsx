@@ -12,6 +12,7 @@ import { useApp } from "@/context/AppProvider"
 import { format } from "date-fns"
 import { redirect } from "next/navigation"
 import { useOpportunities } from "@/hooks/api/use-opportunities"
+import { PageHeader } from "@/components/page-header"
 
 const ITEMS_PER_PAGE = 10
 
@@ -120,14 +121,14 @@ export default function YourOpportunitiesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-3">
-        <h1 className="text-3xl font-bold text-black dark:text-white">Your Opportunities</h1>
-        <div className="flex justify-end items-center">
+      <PageHeader
+        title="Your Opportunities"
+        actions={
           <Button onClick={() => setIsCreateModalOpen(true)}>
             <Plus className="mr-2 h-4 w-4" /> Create Opportunity
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       <div className="flex justify-between items-center">
         <div className="relative w-full max-w-sm">

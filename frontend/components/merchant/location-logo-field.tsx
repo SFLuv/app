@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ImagePlus, Info, Trash2, ZoomIn, ZoomOut } from "lucide-react"
+import { ImagePlus, Trash2, ZoomIn, ZoomOut } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -13,12 +13,6 @@ import {
 } from "@/components/ui/dialog"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Label } from "@/components/ui/label"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { MerchantMapPin } from "@/components/locations/merchant-pin"
 import {
   clampLogoCrop,
@@ -170,22 +164,12 @@ export function LocationLogoField({
         <Label className="text-black dark:text-white">
           Location Logo <span className="ml-1 font-normal text-muted-foreground">(optional)</span>
         </Label>
-        <TooltipProvider delayDuration={200}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                aria-label="Each location has its own logo. Without one the pin shows your initials."
-                className="text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <Info className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-[16rem]">
-              Each location has its own. Without one the pin shows your initials.
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <InfoTip
+          label="Each location has its own logo. Without one the pin shows your initials."
+          contentClassName="max-w-[16rem]"
+        >
+          Each location has its own. Without one the pin shows your initials.
+        </InfoTip>
       </div>
 
       {/* Pin on the left, the actions squared up against it on the right. The

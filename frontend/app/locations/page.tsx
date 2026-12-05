@@ -24,6 +24,7 @@ import {
   MERCHANT_ONBOARDING_PATH,
 } from "@/lib/merchant-onboarding"
 import { MERCHANT_SUPPORT_URL, TECHNICAL_SUPPORT_URL } from "@/lib/support-contact"
+import { PageHeader } from "@/components/page-header"
 
 /**
  * Where a merchant manages the till a shop is paid into — the slot Connected
@@ -239,8 +240,8 @@ export default function LocationsPage() {
   if (sortedLocations.length === 0) {
     return (
       <div className="mx-auto w-full max-w-2xl">
-        <h1 className="text-2xl font-bold text-black dark:text-white sm:text-3xl">Locations</h1>
-        <Card className="mt-6 border-border/70">
+        <PageHeader title="Locations" />
+        <Card className="border-border/70">
           <CardContent className="space-y-5 p-6 text-center sm:p-8">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#eb6c6c]/10">
               <Store className="h-6 w-6 text-[#eb6c6c]" />
@@ -324,24 +325,24 @@ export default function LocationsPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 sm:space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-black dark:text-white sm:text-3xl">Locations</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            className="bg-[#eb6c6c] hover:bg-[#d55c5c]"
-            onClick={() => setApplying(true)}
-            disabled={applying}
-          >
-            <Store className="mr-2 h-4 w-4" />
-            Add another location
-          </Button>
-          <Button variant="ghost" size="sm" onClick={handleRefresh} disabled={refreshing || !locationWallet}>
-            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Locations"
+        actions={
+          <>
+            <Button
+              className="bg-[#eb6c6c] hover:bg-[#d55c5c]"
+              onClick={() => setApplying(true)}
+              disabled={applying}
+            >
+              <Store className="mr-2 h-4 w-4" />
+              Add another location
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleRefresh} disabled={refreshing || !locationWallet}>
+              <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+            </Button>
+          </>
+        }
+      />
 
       {/* One shop needs no chooser — the page is already about it. */}
       {sortedLocations.length > 1 && (

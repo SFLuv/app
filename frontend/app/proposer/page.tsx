@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader, pageTabsListClass } from "@/components/page-header"
+import { AccessRequired } from "@/components/access-required"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { usePathname, useSearchParams } from "next/navigation"
@@ -2357,16 +2358,7 @@ export default function ProposerPage() {
 
   if (!isApproved) {
     return (
-      <div className="container mx-auto space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Proposer Access Required</CardTitle>
-            <CardDescription>
-              Your account is not approved for proposer workflows yet. Request proposer access in settings.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      </div>
+      <AccessRequired page="Proposer Panel" role="proposer" requestable />
     )
   }
 
