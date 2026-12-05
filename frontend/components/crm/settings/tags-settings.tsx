@@ -6,7 +6,6 @@ import { Loader2, Pencil, Plus, Search, Tag, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { CrmEmpty } from "@/components/crm/crm-shell"
 import { TAG_COLOR_NAMES, TagChip } from "@/components/crm/parts"
 import { toast } from "@/hooks/use-toast"
 import { useCrmMeta, useCrmWrite, type CrmTag } from "@/lib/crm/api"
@@ -14,6 +13,7 @@ import { cn } from "@/lib/utils"
 import {
   ConfirmDialog,
   ReadOnlyNote,
+  SettingsEmpty,
   SettingsError,
   SettingsLoading,
   ValidationList,
@@ -74,7 +74,7 @@ export function TagsSettings() {
       {editable ? <AddTag tags={tags} /> : <ReadOnlyNote />}
 
       {tags.length === 0 ? (
-        <CrmEmpty
+        <SettingsEmpty
           icon={Tag}
           title="No tags yet"
           body={editable ? "Add one above, or type a new tag on any record." : "Tags added on records will show here."}

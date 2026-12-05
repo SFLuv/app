@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader, pageTabsListClass } from "@/components/page-header"
-import { Badge } from "@/components/ui/badge"
+import { Badge, badgeVariants } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
@@ -5481,14 +5481,21 @@ export default function AdminPage() {
              */
             description={
               <span className="flex flex-wrap items-center gap-2">
-                <Badge
-                  className="cursor-pointer text-xs sm:text-sm px-3 py-1"
+                {/* A real button with the badge's look, so the keyboard can
+                    reach the Drain Faucet dialog too. */}
+                <button
+                  type="button"
+                  className={cn(
+                    badgeVariants(),
+                    "cursor-pointer px-3 py-1 text-xs sm:text-sm focus:ring-0 focus:ring-offset-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  )}
                   onClick={toggleDrainFaucetModal}
+                  aria-label={`Drain the faucet (balance ${faucetBalance} SFLuv${unallocatedBalance !== undefined ? `, ${unallocatedBalance} unallocated` : ""})`}
                 >
                   {unallocatedBalance !== undefined
                     ? `${unallocatedBalance} / ${faucetBalance} SFLuv Available`
                     : `${faucetBalance} SFLuv`}
-                </Badge>
+                </button>
                 <span className="text-xs sm:text-sm text-muted-foreground">unallocated in faucet</span>
               </span>
             }

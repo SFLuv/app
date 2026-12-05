@@ -6,6 +6,8 @@ import { keepStable } from "@/lib/keep-stable"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
+import { AccessRequired } from "@/components/access-required"
+import { PageHeader } from "@/components/page-header"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -398,24 +400,24 @@ export default function SupervisorPage() {
   }
 
   if (!canUsePanel) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Supervisor Panel</CardTitle>
-          <CardDescription>Supervisor access is required.</CardDescription>
-        </CardHeader>
-      </Card>
-    )
+    return <AccessRequired page="Supervisor Panel" role="supervisor" requestable />
   }
 
   return (
-    <div className="space-y-4">
+    <div className="container mx-auto space-y-6">
+      <PageHeader title="Supervisor Panel" />
       <Card>
         <CardHeader>
-          <CardTitle>Supervisor Panel</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            Filter and export
+            <InfoTip>
+              Export the workflows you pick with Select Multiple or, with none picked, every workflow in the date range.
+            </InfoTip>
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+          {/* Five columns with the admin's supervisor filter, four without, so no column sits empty. */}
+          <div className={cn("grid gap-4 md:grid-cols-2", isAdmin ? "xl:grid-cols-5" : "xl:grid-cols-4")}>
             <div className="space-y-2">
               <Label>Search Title</Label>
               <div className="relative">

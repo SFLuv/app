@@ -4,9 +4,8 @@ import { useQuery } from "@tanstack/react-query"
 import { ShieldAlert } from "lucide-react"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { CrmEmpty } from "@/components/crm/crm-shell"
 import { crmErrorMessage } from "@/components/crm/parts"
-import { SettingsAlert } from "@/components/crm/settings/shared"
+import { SettingsAlert, SettingsEmpty } from "@/components/crm/settings/shared"
 import type { WarpSession } from "@/components/crm/warp"
 import { useCrmApi } from "@/lib/crm/client"
 import { formatDateTime } from "@/lib/crm/api"
@@ -68,7 +67,7 @@ export function WarpHistorySettings() {
           <p>{crmErrorMessage(q.error)}</p>
         </SettingsAlert>
       ) : (q.data?.items ?? []).length === 0 ? (
-        <CrmEmpty icon={ShieldAlert} title="No admin has viewed your CRM" />
+        <SettingsEmpty icon={ShieldAlert} title="No admin has viewed your CRM" />
       ) : (
         <SessionList items={q.data?.items ?? []} showTarget={false} />
       )}
@@ -88,7 +87,7 @@ export function WarpLogSettings() {
           <p>{crmErrorMessage(q.error)}</p>
         </SettingsAlert>
       ) : (q.data?.items ?? []).length === 0 ? (
-        <CrmEmpty icon={ShieldAlert} title="Nobody has used view-as yet" />
+        <SettingsEmpty icon={ShieldAlert} title="Nobody has used view-as yet" />
       ) : (
         <SessionList items={q.data?.items ?? []} showTarget />
       )}

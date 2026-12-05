@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { InfoTip } from "@/components/ui/info-tip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader, pageTabsListClass } from "@/components/page-header"
+import { AccessRequired } from "@/components/access-required"
 import { WorkflowDetailsModal } from "@/components/workflows/workflow-details-modal"
 import { formatStatusLabel } from "@/lib/status-labels"
 import { formatWorkflowDisplayStatus } from "@/lib/workflow-status"
@@ -644,16 +645,7 @@ export default function VoterPage() {
 
   if (!canVote) {
     return (
-      <div className="container mx-auto space-y-4">
-        <Card>
-          <CardHeader className="pb-card">
-            <CardTitle>Voter Access Required</CardTitle>
-            <CardDescription>
-              Your account is not approved for voter access yet. Admins can grant this in the admin panel.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      </div>
+      <AccessRequired page="Voter Panel" role="voter" requestable={false} />
     )
   }
 

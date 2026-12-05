@@ -121,6 +121,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
   // The inbox fills the screen and scrolls its own list, so its frame takes
   // the page's full height; every other CRM page grows and scrolls as usual.
   const fill = pathname.startsWith("/crm/inbox")
+  // Settings and Import live in the menu rather than the tabs, so on either
+  // the menu's button is what shows where you are.
+  const inMenu = pathname.startsWith("/crm/settings") || pathname.startsWith("/crm/import")
 
   return (
     <CrmAccessContext.Provider value={access.data}>
@@ -136,7 +139,11 @@ export function CrmShell({ children }: { children: ReactNode }) {
           actions={
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" aria-label="More CRM options">
+                <Button
+                  variant={inMenu ? "default" : "outline"}
+                  size="icon"
+                  aria-label={inMenu ? "More CRM options (you are in one)" : "More CRM options"}
+                >
                   <EllipsisVertical className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>

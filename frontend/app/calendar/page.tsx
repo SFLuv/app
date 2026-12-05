@@ -11,6 +11,8 @@ import { ChevronLeft, ChevronRight, CalendarIcon } from "lucide-react"
 import type { Opportunity } from "@/types/opportunity"
 import { DatePickerModal } from "@/components/calendar/date-picker-modal"
 import { GoogleCalendarSync } from "@/components/calendar/google-calendar-sync"
+import { PageHeader } from "@/components/page-header"
+import { InfoTip } from "@/components/ui/info-tip"
 
 export default function CalendarPage() {
   const router = useRouter()
@@ -168,9 +170,16 @@ export default function CalendarPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-black dark:text-white">Volunteer Calendar</h1>
-      </div>
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            Volunteer Calendar
+            <InfoTip label="About the calendar">
+              Click an opportunity to see its details or manage your registration.
+            </InfoTip>
+          </span>
+        }
+      />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
@@ -223,10 +232,6 @@ export default function CalendarPage() {
           </div>
         </CardContent>
       </Card>
-
-      <div className="text-sm text-gray-500 dark:text-gray-400">
-        Click on an opportunity to view details or manage your registration
-      </div>
 
       <div className="flex justify-between items-center">
         <Button

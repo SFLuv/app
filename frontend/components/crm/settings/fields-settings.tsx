@@ -29,7 +29,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { CrmEmpty } from "@/components/crm/crm-shell"
 import { toast } from "@/hooks/use-toast"
 import { CRM_KINDS, kindLabel, useCrmWrite, type CrmKind, type CrmOption } from "@/lib/crm/api"
 import { qs, useCrmApi, useCrmKey } from "@/lib/crm/client"
@@ -37,6 +36,7 @@ import { cn } from "@/lib/utils"
 import {
   ConfirmDialog,
   ReadOnlyNote,
+  SettingsEmpty,
   SettingsError,
   SettingsLoading,
   ValidationList,
@@ -168,7 +168,7 @@ function KindFields({ kind, editable }: { kind: CrmKind; editable: boolean }) {
   return (
     <div className="space-y-4">
       {fields.length === 0 ? (
-        <CrmEmpty
+        <SettingsEmpty
           icon={SlidersHorizontal}
           title={`No custom fields on ${plural}`}
           body={

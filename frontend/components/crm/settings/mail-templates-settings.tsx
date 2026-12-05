@@ -5,16 +5,15 @@ import { ChevronDown, FileText, Loader2, Lock, Pencil, Plus, Trash2, Users } fro
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { CrmEmpty, useCrmCan } from "@/components/crm/crm-shell"
+import { useCrmCan } from "@/components/crm/crm-shell"
 import { crmErrorMessage } from "@/components/crm/parts"
-import { ConfirmDialog, SettingsError, SettingsLoading, ValidationList, toastFailure } from "@/components/crm/settings/shared"
+import { ConfirmDialog, SettingsEmpty, SettingsError, SettingsLoading, ValidationList, toastFailure } from "@/components/crm/settings/shared"
 import { toast } from "@/hooks/use-toast"
 import { timeAgo, useCrmWrite } from "@/lib/crm/api"
 import { MERGE_FIELDS, useCrmMailTemplates, type CrmMailTemplate } from "@/lib/crm/mail"
@@ -80,7 +79,7 @@ export function MailTemplatesSettings() {
       </div>
 
       {list.length === 0 ? (
-        <CrmEmpty icon={FileText} title="No templates yet" body="Templates you make show here. Ones shared with everyone show here too." />
+        <SettingsEmpty icon={FileText} title="No templates yet" body="Templates you make show here. Ones shared with everyone show here too." />
       ) : (
         <>
           <TemplateGroup
@@ -388,33 +387,29 @@ function TemplateDialog({ template, onClose }: { template: CrmMailTemplate | nul
 
 function MergeFieldReference() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg">
-          Merge fields
-          <InfoTip>
-            Write them in double braces. A fallback after a bar is used when there&apos;s nothing to fill:{" "}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{"{{contact.first_name | there}}"}</code>. Without one, an
-            empty field is left blank.
-          </InfoTip>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
-          {MERGE_FIELDS.map((f) => (
-            <div key={f} className="contents">
-              <dt>
-                <code className="font-mono text-xs">{`{{${f}}}`}</code>
-              </dt>
-              <dd className="text-muted-foreground">{FIELD_HINTS[f] ?? ""}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="text-xs text-muted-foreground">
-          From an organization or a deal, the contact fields come from the linked contact the email is addressed to, or the only linked contact.
-          From the inbox there&apos;s no record, so only your own fields fill in.
-        </p>
-      </CardContent>
-    </Card>
+    <section className="space-y-4 rounded-lg border p-4">
+      <h3 className="flex items-center gap-2 text-base font-semibold">
+        Merge fields
+        <InfoTip>
+          Write them in double braces. A fallback after a bar is used when there&apos;s nothing to fill:{" "}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{"{{contact.first_name | there}}"}</code>. Without one, an
+          empty field is left blank.
+        </InfoTip>
+      </h3>
+      <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+        {MERGE_FIELDS.map((f) => (
+          <div key={f} className="contents">
+            <dt>
+              <code className="font-mono text-xs">{`{{${f}}}`}</code>
+            </dt>
+            <dd className="text-muted-foreground">{FIELD_HINTS[f] ?? ""}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        From an organization or a deal, the contact fields come from the linked contact the email is addressed to, or the only linked contact.
+        From the inbox there&apos;s no record, so only your own fields fill in.
+      </p>
+    </section>
   )
 }

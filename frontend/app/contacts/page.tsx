@@ -21,6 +21,7 @@ import { AddContactModal } from "@/components/contacts/add-contact-modal"
 import ContactCard from "@/components/contacts/contact-card"
 import { Contact } from "@/types/contact"
 import { DeleteContactModal } from "@/components/contacts/delete-contact-modal"
+import { PageHeader } from "@/components/page-header"
 
 export default function ContactsPage() {
   const router = useRouter()
@@ -112,9 +113,7 @@ export default function ContactsPage() {
         handleAddContact={addContact}
         initialAddress={initialContactAddress}
       />
-      <div>
-        <h1 className="text-3xl font-bold text-black dark:text-white">Contacts</h1>
-      </div>
+      <PageHeader title="Contacts" />
       <div className="flex items-center space-x-2">
         <Checkbox
           id={`only-favorites`}

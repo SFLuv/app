@@ -261,6 +261,29 @@ function AppleLogo({ className = "h-5 w-5" }: { className?: string }) {
   );
 }
 
+/**
+ * A role request that was turned down. It renders inside the Request Role
+ * Access card, beside the form it points to, so the wording needs no "above"
+ * or "below" — these notices used to sit three cards away from the form while
+ * telling people to use "the form below".
+ */
+function RoleRequestNotApproved({ role }: { role: string }) {
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm dark:border-red-700 dark:bg-red-900/20">
+      <XCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-red-500" />
+      <div>
+        <p className="font-medium text-black dark:text-white">
+          {role} Request Not Approved
+        </p>
+        <p className="text-gray-600 dark:text-gray-400">
+          Your {role.toLowerCase()} request was not approved. To try again,
+          choose {role} as the role type and submit a new request.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const chainConfig = useChainConfig();
   const router = useRouter();
@@ -511,10 +534,6 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
 
-  // Notification settings
-  const [emailNotifications, setEmailNotifications] = useState(true);
-  const [opportunityAlerts, setOpportunityAlerts] = useState(true);
-  const [transactionAlerts, setTransactionAlerts] = useState(true);
 
   const verifiedEmailOptions = useMemo(
     () => verifiedEmails.filter((email) => email.status === "verified"),
@@ -1223,18 +1242,6 @@ export default function SettingsPage() {
       setNewPassword("");
       setConfirmPassword("");
       showSuccessMessage("Password changed successfully");
-    }, 1500);
-  };
-
-  // Handle notification settings update
-  const handleNotificationUpdate = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsUpdating(true);
-
-    // Simulate API call
-    setTimeout(() => {
-      setIsUpdating(false);
-      showSuccessMessage("Notification settings updated successfully");
     }, 1500);
   };
 
@@ -2656,7 +2663,20 @@ export default function SettingsPage() {
                   Request Role Access
                 </CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4">
+                {(
+                  [
+                    ["Affiliate", affiliateStatus],
+                    ["Proposer", proposerStatus],
+                    ["Improver", improverStatus],
+                    ["Issuer", issuerStatus],
+                    ["Supervisor", supervisorStatus],
+                  ] as const
+                )
+                  .filter(([, status]) => status === "rejected")
+                  .map(([role]) => (
+                    <RoleRequestNotApproved key={role} role={role} />
+                  ))}
                 <form onSubmit={handleRoleRequest} className="space-y-4">
                   <div className="space-y-2">
                     <Label className="text-black dark:text-white">
@@ -3060,91 +3080,6 @@ export default function SettingsPage() {
               )}
             </CardContent>
           </Card>
-
-          {affiliateStatus === "rejected" && (
-            <Card className="mt-6 border-red-300 dark:border-red-700">
-              <CardHeader className="bg-red-50 dark:bg-red-900/20 rounded-t-lg pb-card">
-                <CardTitle className="text-black dark:text-white flex items-center">
-                  <XCircle className="h-5 w-5 text-red-500 mr-2" />
-                  Affiliate Request Not Approved
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <p className="text-gray-600 dark:text-gray-400">
-                  Your affiliate request was not approved. Use the form below to
-                  submit another request.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-
-          {proposerStatus === "rejected" && (
-            <Card className="mt-6 border-red-300 dark:border-red-700">
-              <CardHeader className="bg-red-50 dark:bg-red-900/20 rounded-t-lg pb-card">
-                <CardTitle className="text-black dark:text-white flex items-center">
-                  <XCircle className="h-5 w-5 text-red-500 mr-2" />
-                  Proposer Request Not Approved
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <p className="text-gray-600 dark:text-gray-400">
-                  Your proposer request was not approved. Use the form below to
-                  submit another request.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-
-          {improverStatus === "rejected" && (
-            <Card className="mt-6 border-red-300 dark:border-red-700">
-              <CardHeader className="bg-red-50 dark:bg-red-900/20 rounded-t-lg pb-card">
-                <CardTitle className="text-black dark:text-white flex items-center">
-                  <XCircle className="h-5 w-5 text-red-500 mr-2" />
-                  Improver Request Not Approved
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <p className="text-gray-600 dark:text-gray-400">
-                  Your improver request was not approved. Use the form below to
-                  submit another request.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-
-          {issuerStatus === "rejected" && (
-            <Card className="mt-6 border-red-300 dark:border-red-700">
-              <CardHeader className="bg-red-50 dark:bg-red-900/20 rounded-t-lg pb-card">
-                <CardTitle className="text-black dark:text-white flex items-center">
-                  <XCircle className="h-5 w-5 text-red-500 mr-2" />
-                  Issuer Request Not Approved
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <p className="text-gray-600 dark:text-gray-400">
-                  Your issuer request was not approved. Use the form below to
-                  submit another request.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-
-          {supervisorStatus === "rejected" && (
-            <Card className="mt-6 border-red-300 dark:border-red-700">
-              <CardHeader className="bg-red-50 dark:bg-red-900/20 rounded-t-lg pb-card">
-                <CardTitle className="text-black dark:text-white flex items-center">
-                  <XCircle className="h-5 w-5 text-red-500 mr-2" />
-                  Supervisor Request Not Approved
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <p className="text-gray-600 dark:text-gray-400">
-                  Your supervisor request was not approved. Use the form below
-                  to submit another request.
-                </p>
-              </CardContent>
-            </Card>
-          )}
 
           {/* {user?.merchantStatus === "rejected" && (
             <Card className="mt-6 border-red-300 dark:border-red-700">
@@ -4645,82 +4580,6 @@ export default function SettingsPage() {
             </Card>
           </TabsContent>
         )}
-
-        <TabsContent value="notifications">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-black dark:text-white">
-                Notification Preferences
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleNotificationUpdate} className="space-y-6">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="flex items-center gap-2 text-base font-medium text-black dark:text-white">
-                        Email Notifications
-                        <InfoTip>Receive email notifications for important updates.</InfoTip>
-                      </h3>
-                    </div>
-                    <Switch
-                      id="email-notifications"
-                      checked={emailNotifications}
-                      onCheckedChange={setEmailNotifications}
-                    />
-                  </div>
-
-                  <Separator />
-
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="flex items-center gap-2 text-base font-medium text-black dark:text-white">
-                        Opportunity Alerts
-                        <InfoTip>Get notified about new volunteer opportunities.</InfoTip>
-                      </h3>
-                    </div>
-                    <Switch
-                      id="opportunity-alerts"
-                      checked={opportunityAlerts}
-                      onCheckedChange={setOpportunityAlerts}
-                    />
-                  </div>
-
-                  <Separator />
-
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="flex items-center gap-2 text-base font-medium text-black dark:text-white">
-                        Transaction Alerts
-                        <InfoTip>Receive notifications for SFLuv transactions.</InfoTip>
-                      </h3>
-                    </div>
-                    <Switch
-                      id="transaction-alerts"
-                      checked={transactionAlerts}
-                      onCheckedChange={setTransactionAlerts}
-                    />
-                  </div>
-                </div>
-
-                <Button
-                  type="submit"
-                  className="w-full bg-[#eb6c6c] hover:bg-[#d55c5c]"
-                  disabled={isUpdating}
-                >
-                  {isUpdating ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Updating...
-                    </>
-                  ) : (
-                    "Save Notification Preferences"
-                  )}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-        </TabsContent>
 
         <Dialog
           open={deleteAccountDialogOpen}

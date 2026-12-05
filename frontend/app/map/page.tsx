@@ -14,6 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { buildMerchantRedirectPath } from "@/lib/redeem-link"
 import { isAddress } from "viem"
 import { cn } from "@/lib/utils"
+import { PageHeader } from "@/components/page-header"
 
 const LocationMapPageContent = memo(function LocationMapPageContent() {
   const search = useSearchParams()
@@ -81,12 +82,12 @@ const LocationMapPageContent = memo(function LocationMapPageContent() {
   }
 
   return (
-    // Inside the app the page fills the screen from md up, and the map takes
-    // whatever height the title leaves it.
+    // Inside the app the page fills the screen from md up: the title is drawn
+    // in the frame's strip above, and the map takes all the height below it.
     <div
       className={cn(
-        "mx-auto w-full max-w-6xl space-y-3 sm:space-y-4",
-        embedded ? "px-gutter py-section" : "md:flex md:h-full md:flex-col md:gap-4 md:space-y-0",
+        "mx-auto w-full max-w-6xl",
+        embedded ? "px-gutter py-section" : "md:flex md:h-full md:flex-col",
       )}
     >
       {/*
@@ -94,27 +95,26 @@ const LocationMapPageContent = memo(function LocationMapPageContent() {
         acts on the whole page, and the running count it used to sit beside is
         now the "n of n shown" line in the map's own merchant list.
       */}
-      <section className="flex flex-wrap items-start justify-between gap-3 px-1">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Merchant Map</h1>
-        </div>
-
-        <Select value={selectedLocationType} onValueChange={setSelectedLocationType}>
-          <SelectTrigger className="h-9 w-[180px] rounded-lg border-border/60 bg-background sm:w-[210px]">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
-              <SelectValue placeholder="Filter by type" />
-            </div>
-          </SelectTrigger>
-          <SelectContent align="end">
-            {locationTypes.map((type) => (
-              <SelectItem key={type} value={type}>
-                {type}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </section>
+      <PageHeader
+        title="Merchant Map"
+        actions={
+          <Select value={selectedLocationType} onValueChange={setSelectedLocationType}>
+            <SelectTrigger className="h-9 w-[180px] rounded-lg border-border/60 bg-background sm:w-[210px]">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+                <SelectValue placeholder="Filter by type" />
+              </div>
+            </SelectTrigger>
+            <SelectContent align="end">
+              {locationTypes.map((type) => (
+                <SelectItem key={type} value={type}>
+                  {type}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      />
 
       {/*
         No view switcher: the map carries its own searchable merchant list

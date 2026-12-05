@@ -224,8 +224,8 @@ export function NotificationHub() {
 
   if (forbidden || (!view && !failed)) {
     return (
-      <div className="container mx-auto space-y-3">
-        <h1 className="text-3xl font-bold">Notification Hub</h1>
+      <div className="container mx-auto">
+        <PageHeader title="Notification Hub" />
         <p className="text-sm text-muted-foreground">
           The Notification Hub is for SFLuv&apos;s organization admins and team leads.
         </p>
@@ -235,8 +235,8 @@ export function NotificationHub() {
 
   if (!view) {
     return (
-      <div className="container mx-auto space-y-3">
-        <h1 className="text-3xl font-bold">Notification Hub</h1>
+      <div className="container mx-auto">
+        <PageHeader title="Notification Hub" />
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">The Notification Hub could not be loaded.</p>
           <Button size="sm" variant="outline" onClick={() => void refreshNow()} disabled={refreshing}>

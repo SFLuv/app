@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { InfoTip } from "@/components/ui/info-tip"
+import { PageHeader } from "@/components/page-header"
 import { Plus, Wallet, ArrowRight, RefreshCw } from "lucide-react"
 import { useApp } from "@/context/AppProvider"
 import { AppWallet } from "@/lib/wallets/wallets"
@@ -133,16 +134,7 @@ export default function WalletsPage() {
         addWalletFunction={addWallet}
       />
 
-
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-black dark:text-white sm:text-3xl">
-            Connected Wallets
-          </h1>
-        </div>
-
-      </div>
+      <PageHeader title="Connected Wallets" />
 
       <div className="flex items-center space-x-2 rounded-lg border bg-muted/25 px-3 py-2">
         <Checkbox

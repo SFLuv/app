@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { Info } from "lucide-react"
 
 import { AddVolunteerEventModal, type VolunteerEventDraft } from "@/components/events/add-volunteer-event-modal"
 import { VolunteerEventsManager, type ManagedVolunteerEvent } from "@/components/events/volunteer-events-manager"
@@ -11,7 +10,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { PageHeader } from "@/components/page-header"
 import { useApp } from "@/context/AppProvider"
 import { useToast } from "@/hooks/use-toast"
 
@@ -148,40 +147,25 @@ export default function AffiliatesPage() {
 
   return (
     <div className="container mx-auto space-y-section">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-3xl font-bold">Volunteer Events</h1>
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            Volunteer Events
             {/*
               The approval rules used to sit in a card of their own under the
               header. They are worth reading once and never again, so they now
               live behind the heading rather than taking a block of the page
               every visit.
             */}
-            <TooltipProvider delayDuration={150}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="How event requests are reviewed"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Info className="h-4 w-4" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" align="start" className="max-w-xs text-left">
-                  Requests are reviewed by an SFLuv admin. Approving an event is what reserves its rewards
-                  from the faucet and generates its QR codes — once approved, the codes are downloadable here
-                  straight away and become redeemable 24 hours before the event starts.
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          </div>
-        </div>
-        <Button onClick={() => setRequestModalOpen(true)} className="w-full sm:w-auto">
-          + Request Event
-        </Button>
-      </div>
+            <InfoTip label="How event requests are reviewed" side="bottom" align="start">
+              Requests are reviewed by an SFLuv admin. Approving an event is what reserves its rewards
+              from the faucet and generates its QR codes — once approved, the codes are downloadable here
+              straight away and become redeemable 24 hours before the event starts.
+            </InfoTip>
+          </span>
+        }
+        actions={<Button onClick={() => setRequestModalOpen(true)}>+ Request Event</Button>}
+      />
 
       {/* Editing reuses the request form. A separate edit form is how a field
           ends up creatable but not editable. */}

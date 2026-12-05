@@ -4,7 +4,6 @@ import { useState } from "react"
 import { Bot, Check, Copy } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { BACKEND } from "@/lib/constants"
 
 /**
@@ -17,19 +16,17 @@ export function AgentsSettings() {
   const [copied, setCopied] = useState(false)
   return (
     <div className="space-y-4 text-sm">
-      <Card>
-        <CardContent className="flex items-start gap-3 p-4">
-          <Bot className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
-          <div className="space-y-1">
-            <p className="font-medium">Read-only, as you</p>
-            <p className="text-muted-foreground">
-              A connected agent sees exactly what you see in the CRM: your records and the ones shared with you, their timelines and
-              linked email threads. It can&apos;t change, share, send or delete anything, it never reads your Gmail inbox, and it stops
-              working the moment your CRM agent access is removed.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex items-start gap-3 rounded-lg border p-4">
+        <Bot className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+        <div className="space-y-1">
+          <p className="font-medium">Read-only, as you</p>
+          <p className="text-muted-foreground">
+            A connected agent sees exactly what you see in the CRM: your records and the ones shared with you, their timelines and
+            linked email threads. It can&apos;t change, share, send or delete anything, it never reads your Gmail inbox, and it stops
+            working the moment your CRM agent access is removed.
+          </p>
+        </div>
+      </div>
 
       <div className="space-y-2">
         <p className="font-medium">Connector address</p>
