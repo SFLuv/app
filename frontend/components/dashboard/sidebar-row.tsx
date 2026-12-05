@@ -21,7 +21,6 @@ const TONES = {
   default: "text-black hover:bg-primary/10 dark:text-white",
   danger: "text-red-500 hover:bg-red-500 hover:text-white",
   accent: "text-[#eb6c6c] hover:bg-[#eb6c6c] hover:text-white",
-  primary: "bg-[#eb6c6c] text-white hover:bg-[#d55c5c] hover:text-white",
 }
 
 const ACTIVE = "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"

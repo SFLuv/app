@@ -24,7 +24,9 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react"
-import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, useSidebar } from "@/components/ui/sidebar"
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
+import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { SidebarRow, useSidebarCollapsed } from "@/components/dashboard/sidebar-row"
 import { BecomeMerchantPrompt } from "@/components/merchant/become-merchant-prompt"
 import { Fragment, useEffect, useState } from "react"
@@ -41,7 +43,7 @@ export function DashboardSidebar() {
   const router = useRouter()
   const pathname = usePathname()
   const isMobile = useIsMobile()
-  const { setOpen, setOpenMobile, toggleSidebar } = useSidebar()
+  const { open: sidebarOpen, openMobile, setOpen, setOpenMobile, toggleSidebar } = useSidebar()
   const collapsed = useSidebarCollapsed()
   const { user, logout, status, login, wallets } = useApp()
 
@@ -155,6 +157,16 @@ export function DashboardSidebar() {
     router.push(path)
   }
 
+  // A row's click. Collapsed, the row for the page you're already on opens the
+  // sidebar instead: there's nowhere to go, and it's the natural thing to click.
+  const choose = (path: string) => {
+    if (collapsed && isActive(path)) {
+      setOpen(true)
+      return
+    }
+    navigateTo(path)
+  }
+
   const handleLogout = () => {
     tuckAway()
     logout()
@@ -185,14 +197,18 @@ export function DashboardSidebar() {
   if (canOpenCrm) items.push({ title: "CRM", icon: BriefcaseBusiness, path: "/crm" })
   if (user?.isAdmin) items.push({ title: "Admin Panel", icon: Shield, path: "/admin" })
 
-  // My Organization is a folder holding the organization's panels. It opens
-  // by itself when you're on one of them, and its chevron opens or closes it.
+  // My Organization is a folder holding the organization's panels. Its chevron
+  // opens or closes it. It closes whenever the sidebar does (collapsed, or the
+  // phone's sheet shut), and opens by itself when the sidebar is open on one of
+  // its pages.
   const orgPanels = status === "authenticated" ? organizationPanels(user) : []
   const inOrgFolder = isActive("/organization") || orgPanels.some((panel) => isActive(panel.path))
-  const [orgOpen, setOrgOpen] = useState(inOrgFolder)
+  const sidebarShown = isMobile ? openMobile : sidebarOpen
+  const [orgOpen, setOrgOpen] = useState(inOrgFolder && sidebarShown)
   useEffect(() => {
-    if (inOrgFolder) setOrgOpen(true)
-  }, [inOrgFolder])
+    if (!sidebarShown) setOrgOpen(false)
+    else if (inOrgFolder) setOrgOpen(true)
+  }, [sidebarShown, inOrgFolder])
 
   return (
     // overflow-hidden keeps names from spilling over the page while the
@@ -222,7 +238,7 @@ export function DashboardSidebar() {
                   icon={item.icon}
                   label={item.title}
                   active={isActive(item.path)}
-                  onClick={() => navigateTo(item.path)}
+                  onClick={() => choose(item.path)}
                   action={
                     <button
                       type="button"
@@ -251,7 +267,7 @@ export function DashboardSidebar() {
                           label={panel.short}
                           tooltip={panel.title}
                           active={isActive(panel.path)}
-                          onClick={() => navigateTo(panel.path)}
+                          onClick={() => choose(panel.path)}
                         />
                       ))}
                     </SidebarMenu>
@@ -259,7 +275,7 @@ export function DashboardSidebar() {
                 )}
               </Fragment>
             ) : (
-              <SidebarRow key={item.path} icon={item.icon} label={item.title} active={isActive(item.path)} onClick={() => navigateTo(item.path)} />
+              <SidebarRow key={item.path} icon={item.icon} label={item.title} active={isActive(item.path)} onClick={() => choose(item.path)} />
             ),
           )}
         </SidebarMenu>
@@ -273,11 +289,30 @@ export function DashboardSidebar() {
                   who signed up on the mobile app and has never been asked.
                   Everyone else finds it in Settings. */}
               <BecomeMerchantPrompt />
-              <SidebarRow icon={Settings} label="Settings" active={isActive("/settings")} onClick={() => navigateTo("/settings")} />
+              <SidebarRow icon={Settings} label="Settings" active={isActive("/settings")} onClick={() => choose("/settings")} />
               <SidebarRow icon={LogOut} label="Logout" tone="danger" onClick={handleLogout} />
             </>
           ) : (
-            <SidebarRow icon={LogIn} label="Connect" tone="primary" onClick={() => login()} />
+            // The coral Connect button it has always been. Collapsed, the same
+            // colour as an icon button, in the column the other icons sit in.
+            <SidebarMenuItem className="px-2">
+              {collapsed ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button size="icon" className="h-8 w-8 bg-[#eb6c6c] text-white hover:bg-[#d55c5c]" onClick={() => login()} aria-label="Connect">
+                      <LogIn className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" align="center">
+                    Connect
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <Button size="lg" className="w-full bg-[#eb6c6c] text-white hover:bg-[#d55c5c]" onClick={() => login()}>
+                  Connect
+                </Button>
+              )}
+            </SidebarMenuItem>
           )}
         </SidebarMenu>
       </SidebarFooter>
