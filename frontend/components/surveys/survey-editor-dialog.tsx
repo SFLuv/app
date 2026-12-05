@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Loader2, Plus, Trash2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -159,14 +160,19 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{survey ? "Edit survey" : "New survey"}</DialogTitle>
-          <DialogDescription>
-            People who redeem an event&apos;s QR code get its survey right after redeeming, or when they scan the code
-            again. Answering pays the bonus once per person per event.
-            {survey && survey.response_count > 0
-              ? " Answers already given keep the questions as they were asked."
-              : ""}
-          </DialogDescription>
+          <DialogTitle>
+            <span className="inline-flex items-center gap-1.5">
+              {survey ? "Edit survey" : "New survey"}
+              <InfoTip>
+                People who redeem an event&apos;s QR code get its survey right after redeeming, or when they scan the
+                code again. Answering pays the bonus once per person per event.
+                {survey && survey.response_count > 0
+                  ? " Answers already given keep the questions as they were asked."
+                  : ""}
+              </InfoTip>
+            </span>
+          </DialogTitle>
+          <DialogDescription className="sr-only">The survey&apos;s name, bonus and questions.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">

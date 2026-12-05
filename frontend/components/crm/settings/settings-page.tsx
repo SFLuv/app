@@ -4,7 +4,8 @@ import type { ReactNode } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Bot, Eye, FileText, Link2, Mail, ScrollText, SlidersHorizontal, Tag, Workflow, type LucideIcon } from "lucide-react"
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useCrmCan } from "@/components/crm/crm-shell"
 import { AgentsSettings } from "@/components/crm/settings/agents-settings"
@@ -39,7 +40,7 @@ export const CRM_SETTINGS_SECTIONS: CrmSettingsSection[] = [
     id: "pipelines",
     label: "Pipelines",
     icon: Workflow,
-    description: "The pipelines deals move through, and each one's stages.",
+    description: "The pipelines deals move through, and each one's stages. Every deal sits in one pipeline's stage.",
     render: () => <PipelinesSettings />,
   },
   {
@@ -60,7 +61,8 @@ export const CRM_SETTINGS_SECTIONS: CrmSettingsSection[] = [
     id: "mail",
     label: "Gmail accounts",
     icon: Mail,
-    description: "The sfluv.org Gmail accounts you read and send mail from in the CRM. These are yours alone.",
+    description:
+      "The Gmail accounts you read and send mail from in the CRM. Only sfluv.org accounts can be connected, and you can connect several. Each is yours alone: nobody else can open it, including a CRM admin viewing the CRM as you. The inbox reads your mail live from Gmail; it isn't copied into the CRM. A thread is saved only when you link it to a record, and then anyone who can see that record can read it.",
     needs: "mail",
     render: () => <MailAccountsSettings />,
   },
@@ -76,7 +78,8 @@ export const CRM_SETTINGS_SECTIONS: CrmSettingsSection[] = [
     id: "templates",
     label: "Email templates",
     icon: FileText,
-    description: "Emails you write often, with merge fields. Your own, and ones shared with everyone.",
+    description:
+      "Emails you write often, with merge fields. Your own, and ones shared with everyone. Pick one while writing an email and its merge fields are filled in from the record you're writing from.",
     needs: "mail",
     render: () => <MailTemplatesSettings />,
   },
@@ -92,14 +95,15 @@ export const CRM_SETTINGS_SECTIONS: CrmSettingsSection[] = [
     id: "viewed-by-admins",
     label: "Viewed by admins",
     icon: Eye,
-    description: "Every time a CRM admin viewed your CRM as you, and what they changed.",
+    description:
+      "Every time a CRM admin viewed your CRM as you, and what they changed. Anything they changed is marked as their admin action on the record's timeline.",
     render: () => <WarpHistorySettings />,
   },
   {
     id: "view-as-log",
     label: "View-as log",
     icon: ScrollText,
-    description: "Every time a CRM admin viewed someone's CRM as them.",
+    description: "The last 100 times a CRM admin viewed someone's CRM as them. Every change made during one is also in the audit log.",
     needs: "admin",
     render: () => <WarpLogSettings />,
   },
@@ -128,10 +132,12 @@ export function CrmSettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold">Settings</h2>
-        <p className="text-sm text-muted-foreground">
-          The CRM&apos;s shared setup (pipelines, fields, tags) and your own: mail, agents and who has viewed your CRM.
-        </p>
+        <h2 className="flex items-center gap-2 text-xl font-semibold">
+          Settings
+          <InfoTip>
+            The CRM&apos;s shared setup (pipelines, fields, tags) and your own: mail, agents and who has viewed your CRM.
+          </InfoTip>
+        </h2>
       </div>
 
       <Tabs value={active.id} onValueChange={select} className="space-y-4">
@@ -156,8 +162,8 @@ export function CrmSettingsPage() {
                   <CardTitle className="flex items-center gap-2">
                     <Icon className="h-5 w-5" />
                     {s.label}
+                    <InfoTip>{s.description}</InfoTip>
                   </CardTitle>
-                  <CardDescription>{s.description}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">{s.render()}</CardContent>
               </Card>

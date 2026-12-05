@@ -5,7 +5,8 @@ import { ChevronDown, FileText, Loader2, Lock, Pencil, Plus, Trash2, Users } fro
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -72,10 +73,7 @@ export function MailTemplatesSettings() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          Pick one while writing an email and its merge fields are filled in from the record you&apos;re writing from.
-        </p>
+      <div className="flex justify-end">
         <Button onClick={() => setEditing("new")}>
           <Plus className="mr-1.5 h-4 w-4" /> New template
         </Button>
@@ -392,12 +390,14 @@ function MergeFieldReference() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-lg">Merge fields</CardTitle>
-        <CardDescription>
-          Write them in double braces. A fallback after a bar is used when there&apos;s nothing to fill:{" "}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">{"{{contact.first_name | there}}"}</code>.
-          Without one, an empty field is left blank.
-        </CardDescription>
+        <CardTitle className="flex items-center gap-2 text-lg">
+          Merge fields
+          <InfoTip>
+            Write them in double braces. A fallback after a bar is used when there&apos;s nothing to fill:{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{"{{contact.first_name | there}}"}</code>. Without one, an
+            empty field is left blank.
+          </InfoTip>
+        </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">

@@ -49,17 +49,6 @@ export function MailAccountsSettings() {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2 text-sm text-muted-foreground">
-        <p>
-          Only {domain} Google accounts can be connected, and you can connect several. Each one is yours alone: nobody else can open it,
-          including a CRM admin viewing the CRM as you.
-        </p>
-        <p>
-          The inbox reads your mail live from Gmail; it isn&apos;t copied into the CRM. A thread is saved only when you link it to a record,
-          and then anyone who can see that record can read it.
-        </p>
-      </div>
-
       {!data.configured && <MailSetupProblem problem={data.setup_problem} />}
 
       {list.length === 0 ? (

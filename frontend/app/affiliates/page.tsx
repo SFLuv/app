@@ -226,7 +226,7 @@ export default function AffiliatesPage() {
             basePath="/affiliates/volunteer-events"
             canReview={false}
             title="Your Organization's Events"
-            description="Requests awaiting review, plus approved events with their QR codes."
+            info="Requests awaiting review, plus approved events with their QR codes."
             onEditEvent={(event) => setEditingEvent(event)}
           />
         </TabsContent>

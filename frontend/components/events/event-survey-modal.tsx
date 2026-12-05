@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { InfoTip } from "@/components/ui/info-tip"
 import { useApp } from "@/context/AppProvider"
 import { LibrarySurvey } from "@/types/event-survey"
 import { SurveyPicker } from "@/components/surveys/survey-picker"
@@ -95,11 +96,16 @@ export function EventSurveyModal({ open, onOpenChange, eventsBase, surveysBase, 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Survey: {eventTitle}</DialogTitle>
-          <DialogDescription>
-            People who redeem this event&apos;s QR code are offered the survey right away, and get it again when they
-            scan their code, until they answer or the codes expire.
-          </DialogDescription>
+          <DialogTitle>
+            <span className="inline-flex items-center gap-1.5">
+              Survey: {eventTitle}
+              <InfoTip>
+                People who redeem this event&apos;s QR code are offered the survey right away, and get it again when
+                they scan their code, until they answer or the codes expire.
+              </InfoTip>
+            </span>
+          </DialogTitle>
+          <DialogDescription className="sr-only">Choose the survey for this event and read its responses.</DialogDescription>
         </DialogHeader>
         {loading ? (
           <div className="flex justify-center py-8">

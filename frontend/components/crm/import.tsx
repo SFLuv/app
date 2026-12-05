@@ -7,6 +7,7 @@ import { CheckCircle2, FileUp, Loader2, Upload } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -163,10 +164,8 @@ export function CrmImport() {
             <CardTitle className="flex items-center gap-2">
               <Upload className="h-5 w-5" />
               Import from CSV
+              <InfoTip>Up to 5,000 rows and 5 MB, saved as UTF-8 CSV. Everything you import is yours until you share it.</InfoTip>
             </CardTitle>
-            <CardDescription>
-              Up to 5,000 rows and 5 MB, saved as UTF-8 CSV. Everything you import is yours until you share it.
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
