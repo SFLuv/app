@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -824,36 +826,32 @@ func (a *AppService) crmSendMassEmail(ctx context.Context, m *db.CRMMassEmail) {
 
 // ── Unsubscribing ────────────────────────────────────────────────────────────
 
-// CRMUnsubscribe is the unsubscribe link in every mass email. Opening it shows
-// a page with a button, and only the button (or a mail provider's one-click
-// POST, RFC 8058) unsubscribes, so a mail scanner that opens links can't
-// unsubscribe anyone by looking.
+// CRMUnsubscribe is the unsubscribe link in every mass email, unique to each
+// recipient's copy, and one click either way:
+//
+//   - A mail provider's own Unsubscribe button (Gmail, Yahoo, Apple Mail) POSTs
+//     to it with List-Unsubscribe=One-Click (RFC 8058), and that unsubscribes
+//     at once.
+//   - The footer link opens a page that unsubscribes as soon as it loads in a
+//     browser: a script on it posts the form. Mail security scanners fetch
+//     every link in an email, but they don't run the page's script, so they
+//     can't unsubscribe anyone by looking. With scripts off the page shows the
+//     button instead.
+//
+// Unsubscribing stops all SFLuv mass email to the address, turns off the
+// account's email opt-in and ends a volunteer-list subscription
+// (CRMSuppressEmail), so the address leaves the automatic lists by itself.
 func (a *AppService) CRMUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSpace(r.URL.Query().Get("t"))
 	if token == "" && r.Method == http.MethodPost {
 		_ = r.ParseForm()
 		token = strings.TrimSpace(r.PostFormValue("t"))
 	}
-	page := func(status int, title, body string, form bool) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src https:; form-action 'self'")
-		w.WriteHeader(status)
-		button := ""
-		if form {
-			button = `<form method="post"><input type="hidden" name="t" value="` + utils.EscapeEmailHTML(token) + `" />` +
-				`<button type="submit" style="margin-top:20px; padding:12px 22px; border:0; border-radius:10px; background:#eb6c6c; color:#fff; font-size:15px; font-weight:600; cursor:pointer;">Unsubscribe</button></form>`
-		}
-		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />`+
-			`<title>`+utils.EscapeEmailHTML(title)+` · SFLuv</title></head>`+
-			`<body style="margin:0; background:#f6f7fb; font-family:'Helvetica Neue', Arial, sans-serif; color:#111827;">`+
-			`<div style="max-width:520px; margin:48px auto; padding:32px 28px; background:#fff; border-radius:16px; box-shadow:0 10px 30px rgba(15,23,42,0.08);">`+
-			`<img src="https://app.sfluv.org/icon.png" alt="SFLuv" width="40" height="40" style="display:block; border-radius:10px; margin-bottom:16px;" />`+
-			`<h1 style="margin:0 0 10px; font-size:22px;">`+utils.EscapeEmailHTML(title)+`</h1>`+
-			`<p style="margin:0; font-size:15px; line-height:1.6; color:#374151;">`+body+`</p>`+button+
-			`</div></body></html>`)
+	page := func(status int, title, body string, form, auto bool) {
+		writeUnsubscribePage(w, status, title, body, token, form, auto)
 	}
 	if token == testUnsubscribeToken {
-		page(http.StatusOK, "This was a test email", "The unsubscribe link in a test email doesn't change anything. In the real email, this is where people unsubscribe.", false)
+		page(http.StatusOK, "This was a test email", "The unsubscribe link in a test email doesn't change anything. In the real email, this is where people unsubscribe.", false, false)
 		return
 	}
 	ctx := r.Context()
@@ -862,25 +860,57 @@ func (a *AppService) CRMUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, db.ErrCRMNotFound) {
 			a.logger.Logf("crm: unsubscribe lookup: %s", err)
 		}
-		page(http.StatusNotFound, "This link doesn't work any more", "It may have been copied incompletely. Reply to any SFLuv email, or write to "+utils.EscapeEmailHTML(utils.SupportInboxEmail())+", and we'll take you off our lists.", false)
+		page(http.StatusNotFound, "This link doesn't work any more", "It may have been copied incompletely. Reply to any SFLuv email, or write to "+utils.EscapeEmailHTML(utils.SupportInboxEmail())+", and we'll take you off our lists.", false, false)
 		return
 	}
 	masked := crmMaskEmail(email)
 	if r.Method == http.MethodPost {
 		if err := a.db.CRMSuppressEmail(ctx, orgId, email, "unsubscribed", massEmailId); err != nil {
 			a.logger.Logf("crm: unsubscribing from mass email %d: %s", massEmailId, err)
-			page(http.StatusInternalServerError, "That didn't work", "Something went wrong on our side. Try again in a moment.", true)
+			page(http.StatusInternalServerError, "That didn't work", "Something went wrong on our side. Try again in a moment.", true, false)
 			return
 		}
 		_ = a.db.InsertCRMAudit(ctx, db.CRMAuditEntry{OrganizationId: orgId, Action: "mass_email.unsubscribe", SubjectKind: "mass_email", SubjectId: strconv.FormatInt(massEmailId, 10)})
-		page(http.StatusOK, "You're unsubscribed", utils.EscapeEmailHTML(masked)+" won't get SFLuv mass email any more. Messages about your own account, like receipts, may still arrive.", false)
+		page(http.StatusOK, "You're unsubscribed", utils.EscapeEmailHTML(masked)+" won't get SFLuv mass email any more. Messages about your own account, like receipts, may still arrive.", false, false)
 		return
 	}
 	if already, err := a.db.CRMEmailSuppressed(ctx, orgId, email); err == nil && already {
-		page(http.StatusOK, "You're already unsubscribed", utils.EscapeEmailHTML(masked)+" doesn't get SFLuv mass email.", false)
+		page(http.StatusOK, "You're already unsubscribed", utils.EscapeEmailHTML(masked)+" doesn't get SFLuv mass email.", false, false)
 		return
 	}
-	page(http.StatusOK, "Unsubscribe from SFLuv email?", "Stop SFLuv mass email to "+utils.EscapeEmailHTML(masked)+".", true)
+	page(http.StatusOK, "Unsubscribing…", "Taking "+utils.EscapeEmailHTML(masked)+" off SFLuv mass email.", true, true)
+}
+
+// writeUnsubscribePage is the unsubscribe link's page. form adds the
+// Unsubscribe button; auto also posts it as soon as the page loads, through a
+// script allowed by a nonce, which a browser runs and a link scanner doesn't.
+func writeUnsubscribePage(w http.ResponseWriter, status int, title, body, token string, form, auto bool) {
+	scriptSrc, script := "", ""
+	if form && auto {
+		nonce := make([]byte, 16)
+		if _, err := rand.Read(nonce); err == nil {
+			n := base64.StdEncoding.EncodeToString(nonce)
+			scriptSrc = "; script-src 'nonce-" + n + "'"
+			script = `<script nonce="` + n + `">document.getElementById("unsubscribe").submit();</script>`
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src https:; form-action 'self'"+scriptSrc)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	button := ""
+	if form {
+		button = `<form id="unsubscribe" method="post"><input type="hidden" name="t" value="` + utils.EscapeEmailHTML(token) + `" />` +
+			`<button type="submit" style="margin-top:20px; padding:12px 22px; border:0; border-radius:10px; background:#eb6c6c; color:#fff; font-size:15px; font-weight:600; cursor:pointer;">Unsubscribe</button></form>`
+	}
+	_, _ = io.WriteString(w, `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />`+
+		`<title>`+utils.EscapeEmailHTML(title)+` · SFLuv</title></head>`+
+		`<body style="margin:0; background:#f6f7fb; font-family:'Helvetica Neue', Arial, sans-serif; color:#111827;">`+
+		`<div style="max-width:520px; margin:48px auto; padding:32px 28px; background:#fff; border-radius:16px; box-shadow:0 10px 30px rgba(15,23,42,0.08);">`+
+		`<img src="https://app.sfluv.org/icon.png" alt="SFLuv" width="40" height="40" style="display:block; border-radius:10px; margin-bottom:16px;" />`+
+		`<h1 style="margin:0 0 10px; font-size:22px;">`+utils.EscapeEmailHTML(title)+`</h1>`+
+		`<p style="margin:0; font-size:15px; line-height:1.6; color:#374151;">`+body+`</p>`+button+script+
+		`</div></body></html>`)
 }
 
 // crmMaskEmail shows enough of an address for its owner to recognise it:

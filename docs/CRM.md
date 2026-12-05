@@ -166,8 +166,10 @@ totals, wallets, form answers) show only to platform admins.
 - **Unsubscribing.**
   - **The link.** Every copy carries an unsubscribe link of its own and the `List-Unsubscribe` and
     `List-Unsubscribe-Post` headers that Gmail and Yahoo expect of bulk mail.
-  - **Opening it** at `/mail/unsubscribe` only shows a button. The button, or a mail provider's one-click POST, is
-    what unsubscribes.
+  - **One click either way.** A mail provider's own Unsubscribe button POSTs `List-Unsubscribe=One-Click` (RFC 8058)
+    and that unsubscribes at once. The footer link opens `/mail/unsubscribe`, which unsubscribes as soon as it loads
+    in a browser: a script on the page (allowed by a nonce) posts its form. Mail security scanners fetch every link
+    but don't run the script, so they can't unsubscribe anyone. With scripts off, the page shows the button.
   - **What it does:** it adds the address to the suppression list, turns off the opt-in on any account with that
     address, and ends a volunteer-list subscription.
 - **Locally.** Notification test mode writes one copy of each send to `test-notifications/` instead of sending.
