@@ -25,7 +25,8 @@ import {
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -123,8 +124,8 @@ export function BlocksCard({
             <CardTitle className="flex items-center gap-2">
               <LayoutList className="h-5 w-5 shrink-0" aria-hidden />
               Content
+              <InfoTip>Each block is drawn in SFLuv&apos;s email style, top to bottom.</InfoTip>
             </CardTitle>
-            <CardDescription>Each block is drawn in SFLuv&apos;s email style, top to bottom.</CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={onImportHtml}>

@@ -3610,12 +3610,12 @@ export default function SettingsPage() {
                               {false ? (
                               <div className="space-y-4 rounded-xl border bg-background/70 p-4">
                                 <div className="space-y-1">
-                                  <h3 className="text-sm font-semibold text-black dark:text-white">
+                                  <h3 className="flex items-center gap-2 text-sm font-semibold text-black dark:text-white">
                                     Location profile
+                                    <InfoTip>
+                                      Update the public business details for this approved location.
+                                    </InfoTip>
                                   </h3>
-                                  <p className="text-xs text-muted-foreground">
-                                    Update the public business details for this approved location.
-                                  </p>
                                 </div>
 
                                 <div className="space-y-2">
@@ -4652,21 +4652,16 @@ export default function SettingsPage() {
               <CardTitle className="text-black dark:text-white">
                 Notification Preferences
               </CardTitle>
-              <CardDescription>
-                Manage how you receive notifications
-              </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleNotificationUpdate} className="space-y-6">
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-base font-medium text-black dark:text-white">
+                      <h3 className="flex items-center gap-2 text-base font-medium text-black dark:text-white">
                         Email Notifications
+                        <InfoTip>Receive email notifications for important updates.</InfoTip>
                       </h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
-                        Receive email notifications for important updates
-                      </p>
                     </div>
                     <Switch
                       id="email-notifications"
@@ -4679,12 +4674,10 @@ export default function SettingsPage() {
 
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-base font-medium text-black dark:text-white">
+                      <h3 className="flex items-center gap-2 text-base font-medium text-black dark:text-white">
                         Opportunity Alerts
+                        <InfoTip>Get notified about new volunteer opportunities.</InfoTip>
                       </h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
-                        Get notified about new volunteer opportunities
-                      </p>
                     </div>
                     <Switch
                       id="opportunity-alerts"
@@ -4697,12 +4690,10 @@ export default function SettingsPage() {
 
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-base font-medium text-black dark:text-white">
+                      <h3 className="flex items-center gap-2 text-base font-medium text-black dark:text-white">
                         Transaction Alerts
+                        <InfoTip>Receive notifications for SFLuv transactions.</InfoTip>
                       </h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
-                        Receive notifications for SFLuv transactions
-                      </p>
                     </div>
                     <Switch
                       id="transaction-alerts"

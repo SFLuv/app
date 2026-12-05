@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation"
 import { CalendarClock, ChevronRight, FilePen, Loader2, Mails, Plus, RotateCw, Send, Users } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/hooks/use-toast"
 import { CrmEmpty, CrmNoAccess, useCrmCan } from "@/components/crm/crm-shell"
@@ -159,8 +160,8 @@ function Pile({
           <Icon className="h-5 w-5 shrink-0" aria-hidden />
           {title}
           <span className="text-sm font-normal text-muted-foreground">{emails.length}</span>
+          <InfoTip>{description}</InfoTip>
         </CardTitle>
-        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
         <ul className="-my-2 divide-y divide-border/70">

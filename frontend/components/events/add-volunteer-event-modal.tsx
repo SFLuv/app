@@ -1011,16 +1011,16 @@ export function AddVolunteerEventModal({
 
           {surveysScope && (
             <div className="space-y-1.5">
-              <Label>Attach survey</Label>
+              <div className="flex items-center gap-1.5">
+                <Label>Attach survey</Label>
+                <InfoTip>Participants are offered it after redeeming their QR code, and again when they rescan it.</InfoTip>
+              </div>
               <SurveyPicker
                 surveysBase={`${surveysScope}/surveys`}
                 value={surveyId}
                 onChange={(id) => setSurveyId(id)}
                 disabled={submitting}
               />
-              <p className="text-xs text-muted-foreground">
-                Participants are offered it after redeeming their QR code, and again when they rescan it.
-              </p>
             </div>
           )}
 

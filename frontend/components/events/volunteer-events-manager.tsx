@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { EventBlastModal } from "@/components/events/event-blast-modal"
@@ -83,7 +84,9 @@ interface VolunteerEventsManagerProps {
   /** Admins get approve / reject / cancel; affiliates get a read-only view plus QR download. */
   canReview: boolean
   title?: string
-  /** Sits under the title. A node, so a caller can put live figures there. */
+  /** What the panel is for, in an InfoTip beside the title rather than a subtitle under it. */
+  info?: ReactNode
+  /** Sits under the title, for live figures only (explanation goes in `info`). */
   description?: ReactNode
   /**
    * Total awaiting approval across every page.
@@ -319,7 +322,8 @@ export function VolunteerEventsManager({
   basePath,
   canReview,
   title = "Volunteer Events",
-  description = "Approve requests, download QR codes, and manage published events.",
+  info,
+  description,
   onOpenEvent,
   onEditEvent,
   action,
@@ -707,6 +711,7 @@ export function VolunteerEventsManager({
           <div className="min-w-0">
             <CardTitle className="flex flex-wrap items-center gap-2">
               {title}
+              {info ? <InfoTip>{info}</InfoTip> : null}
               {canReview && pendingEditCount > 0 && (
                 <Badge variant="outline" className="border-amber-500 text-amber-600">
                   {pendingEditCount} edit{pendingEditCount === 1 ? "" : "s"} to review

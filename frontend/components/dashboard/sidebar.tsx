@@ -256,8 +256,20 @@ export function DashboardSidebar() {
                     </button>
                   }
                 />
-                {orgOpen && (
-                  <li id="sidebar-organization-panels" className="list-none">
+                {/* Always there, so it can slide: its height eases between
+                    nothing and its rows, whether the chevron or the sidebar
+                    itself opened or closed it. Closed, it's out of reach of the
+                    keyboard and screen readers. */}
+                <li
+                  id="sidebar-organization-panels"
+                  aria-hidden={!orgOpen}
+                  inert={!orgOpen}
+                  className={cn(
+                    "grid list-none transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+                    orgOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+                  )}
+                >
+                  <div className="min-h-0 overflow-hidden">
                     <SidebarMenu className="gap-0">
                       {orgPanels.map((panel) => (
                         <SidebarRow
@@ -271,8 +283,8 @@ export function DashboardSidebar() {
                         />
                       ))}
                     </SidebarMenu>
-                  </li>
-                )}
+                  </div>
+                </li>
               </Fragment>
             ) : (
               <SidebarRow key={item.path} icon={item.icon} label={item.title} active={isActive(item.path)} onClick={() => choose(item.path)} />
@@ -293,13 +305,13 @@ export function DashboardSidebar() {
               <SidebarRow icon={LogOut} label="Logout" tone="danger" onClick={handleLogout} />
             </>
           ) : (
-            // The coral Connect button it has always been. Collapsed, the same
-            // colour as an icon button, in the column the other icons sit in.
+            // Connect, as an outline button with a soft shadow. Collapsed, the
+            // same as an icon button, in the column the other icons sit in.
             <SidebarMenuItem className="px-2">
               {collapsed ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button size="icon" className="h-8 w-8 bg-[#eb6c6c] text-white hover:bg-[#d55c5c]" onClick={() => login()} aria-label="Connect">
+                    <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => login()} aria-label="Connect">
                       <LogIn className="h-4 w-4" aria-hidden />
                     </Button>
                   </TooltipTrigger>
@@ -308,7 +320,7 @@ export function DashboardSidebar() {
                   </TooltipContent>
                 </Tooltip>
               ) : (
-                <Button size="lg" className="w-full bg-[#eb6c6c] text-white hover:bg-[#d55c5c]" onClick={() => login()}>
+                <Button variant="outline" size="lg" className="w-full" onClick={() => login()}>
                   Connect
                 </Button>
               )}

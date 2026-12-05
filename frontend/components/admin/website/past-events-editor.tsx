@@ -514,13 +514,18 @@ export function PastEventGallery({
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0">
         <div className="space-y-1.5">
-          <CardTitle>Gallery</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            Gallery
+            <InfoTip>
+              {liveEvent
+                ? "Lots of photos, up to 300, shown under the event in the order below. You can choose up to 50 at once."
+                : "Shown on the gallery page in the order below. Add as many as you like; you can choose several at once."}
+            </InfoTip>
+          </CardTitle>
           <CardDescription>
             {event.photos.length === 0
-              ? liveEvent
-                ? "No photos yet. Lots of photos, up to 300, shown under the event. You can choose up to 50 at once."
-                : "No photos yet. Add as many as you like; you can choose several at once."
-              : `${event.photos.length} ${event.photos.length === 1 ? "photo" : "photos"}, shown ${liveEvent ? "under the event" : "on the gallery page"} in this order.`}
+              ? "No photos yet."
+              : `${event.photos.length} ${event.photos.length === 1 ? "photo" : "photos"}`}
           </CardDescription>
         </div>
         <Button disabled={progress !== null} onClick={() => input.current?.click()}>

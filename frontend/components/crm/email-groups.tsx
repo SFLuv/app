@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation"
 import { AlertTriangle, FileUp, Mails, MailX, Plus } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CrmEmpty, CrmNoAccess, useCrmCan } from "@/components/crm/crm-shell"
 import { crmErrorMessage } from "@/components/crm/parts"
@@ -73,11 +74,11 @@ export function EmailGroups() {
                 <CardTitle role="heading" aria-level={2} className="flex items-center gap-2">
                   <Mails className="h-5 w-5 shrink-0" aria-hidden />
                   Email groups
+                  <InfoTip>
+                    Lists of addresses for mass email. Automatic groups keep themselves up to date; the rest are kept by hand. People
+                    who declined email or unsubscribed stay in their groups, but mass email skips them.
+                  </InfoTip>
                 </CardTitle>
-                <CardDescription>
-                  Lists of addresses for mass email. Automatic groups keep themselves up to date; the rest are kept by hand. People who
-                  declined email or unsubscribed stay in their groups, but mass email skips them.
-                </CardDescription>
               </div>
               {actions}
             </div>

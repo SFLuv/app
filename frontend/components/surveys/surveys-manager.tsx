@@ -6,6 +6,7 @@ import { Archive, ArchiveRestore, ChevronLeft, Loader2, Pencil, Plus } from "luc
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import { useApp } from "@/context/AppProvider"
 import { LibrarySurvey, SurveyEventUse } from "@/types/event-survey"
 import { SurveyEditorDialog } from "@/components/surveys/survey-editor-dialog"
@@ -218,11 +219,13 @@ export function SurveysManager({ surveysBase, isAdmin }: SurveysManagerProps) {
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0">
         <div className="space-y-1">
-          <CardTitle>Surveys</CardTitle>
-          <CardDescription>
-            Feedback surveys for volunteer events. Attach one to as many events as you like; people get it after
-            redeeming the event&apos;s QR code.
-          </CardDescription>
+          <CardTitle className="flex items-center gap-2">
+            Surveys
+            <InfoTip>
+              Feedback surveys for volunteer events. Attach one to as many events as you like; people get it after
+              redeeming the event&apos;s QR code.
+            </InfoTip>
+          </CardTitle>
         </div>
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={() => setShowArchived((v) => !v)}>

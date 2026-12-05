@@ -5155,7 +5155,13 @@ export default function AdminPage() {
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="credential-type-parent">List under (optional)</Label>
+                        <div className="flex items-center gap-2">
+                          <Label htmlFor="credential-type-parent">List under (optional)</Label>
+                          <InfoTip>
+                            When granting, this credential appears in a submenu under the one chosen here. It only groups them in the menu:
+                            holding one does not give the other.
+                          </InfoTip>
+                        </div>
                         <Select
                           value={credentialTypeDraftParent || "__top"}
                           onValueChange={(value) => setCredentialTypeDraftParent(value === "__top" ? "" : value)}
@@ -5178,10 +5184,6 @@ export default function AdminPage() {
                             })()}
                           </SelectContent>
                         </Select>
-                        <p className="text-xs text-muted-foreground">
-                          When granting, this credential appears in a submenu under the one chosen here. It only groups them in the menu: holding one
-                          does not give the other.
-                        </p>
                       </div>
 
                       <div className="space-y-2">

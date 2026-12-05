@@ -86,7 +86,7 @@ export function PipelinesSettings() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {editable ? (
           <p className="text-sm text-muted-foreground">
-            {pipelines.length === 1 ? "1 pipeline" : `${pipelines.length} pipelines`}. Every deal sits in one pipeline&apos;s stage.
+            {pipelines.length === 1 ? "1 pipeline" : `${pipelines.length} pipelines`}.
           </p>
         ) : (
           <ReadOnlyNote />

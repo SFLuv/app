@@ -61,9 +61,6 @@ export function WarpHistorySettings() {
   const q = useSessions("/crm/warp/history", "warp-history")
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Each time a CRM admin viewed your CRM as you. Anything they changed is marked as their admin action on the record&apos;s timeline.
-      </p>
       {q.isPending ? (
         <Skeleton className="h-24 w-full rounded-lg" />
       ) : q.isError ? (
@@ -84,9 +81,6 @@ export function WarpLogSettings() {
   const q = useSessions("/crm/warp/log", "warp-log")
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        The last 100 times a CRM admin viewed someone&apos;s CRM as them. Every change made during one is also in the audit log.
-      </p>
       {q.isPending ? (
         <Skeleton className="h-24 w-full rounded-lg" />
       ) : q.isError ? (

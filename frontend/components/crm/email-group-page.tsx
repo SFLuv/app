@@ -25,6 +25,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
@@ -456,8 +457,8 @@ export function EmailGroupPage({ id }: { id: number }) {
                   <CardTitle role="heading" aria-level={2} className="flex items-center gap-2">
                     <Users className="h-5 w-5 shrink-0" aria-hidden />
                     Members
+                    <InfoTip>{manual ? "Everyone in the group and whether mass email reaches them." : "Read-only: this group keeps itself up to date."}</InfoTip>
                   </CardTitle>
-                  <CardDescription>{manual ? "Everyone in the group and whether mass email reaches them." : "Read-only: this group keeps itself up to date."}</CardDescription>
                 </div>
                 <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   <div className="relative min-w-[12rem] flex-1 sm:w-64 sm:flex-none">

@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import { ArrowLeft, ArrowRight, Wallet, Key, Check, AlertTriangle } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { useImportWallet, usePrivy } from "@privy-io/react-auth"
@@ -140,26 +140,13 @@ export function NewWalletModal({ open, onOpenChange, addWalletFunction: addWalle
         <div className="space-y-4 sm:space-y-6">
           {currentStep === 1 && (
             <div className="space-y-4">
-              <Card className="border-blue-200 dark:border-blue-800">
-                <CardContent className="p-3 sm:p-4">
-                  <div className="flex items-start gap-2 sm:gap-3">
-                    <div className="h-6 w-6 sm:h-8 sm:w-8 rounded-full bg-blue-100 dark:bg-blue-900/20 flex items-center justify-center flex-shrink-0">
-                      <Wallet className="h-3 w-3 sm:h-4 sm:w-4 text-blue-600 dark:text-blue-400" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="font-medium text-sm">Wallet Name</p>
-                      <p className="text-xs text-muted-foreground">
-                        Choose a memorable name for your wallet to easily identify it later.
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
               <div className="space-y-2">
-                <Label htmlFor="wallet-name" className="text-sm font-medium">
-                  Wallet Name
-                </Label>
+                <div className="flex items-center gap-1.5">
+                  <Label htmlFor="wallet-name" className="text-sm font-medium">
+                    Wallet Name
+                  </Label>
+                  <InfoTip>Choose a memorable name for your wallet to easily identify it later.</InfoTip>
+                </div>
                 <Input
                   id="wallet-name"
                   placeholder="My Main Wallet"

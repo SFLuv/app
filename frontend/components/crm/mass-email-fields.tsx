@@ -6,6 +6,7 @@ import { Eye, Loader2, Mail, Monitor, Plus, Smartphone, Users, X } from "lucide-
 import { badgeVariants, Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { InfoTip } from "@/components/ui/info-tip"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -39,7 +40,21 @@ export function fromLine(email: Pick<MassEmail, "from_name" | "from_email">) {
   return `${email.from_name || "SFLuv"} <${email.from_email || "no_reply@sfluv.org"}>`
 }
 
-function SectionHeader({ icon: Icon, title, description, action }: { icon: typeof Mail; title: string; description?: ReactNode; action?: ReactNode }) {
+function SectionHeader({
+  icon: Icon,
+  title,
+  info,
+  description,
+  action,
+}: {
+  icon: typeof Mail
+  title: string
+  /** What the card is or how it works, in a tip beside the title. */
+  info?: ReactNode
+  /** A line of data under the title. */
+  description?: ReactNode
+  action?: ReactNode
+}) {
   return (
     <CardHeader>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -47,6 +62,7 @@ function SectionHeader({ icon: Icon, title, description, action }: { icon: typeo
           <CardTitle className="flex items-center gap-2">
             <Icon className="h-5 w-5 shrink-0" aria-hidden />
             {title}
+            {info ? <InfoTip>{info}</InfoTip> : null}
           </CardTitle>
           {description ? <CardDescription>{description}</CardDescription> : null}
         </div>
@@ -277,7 +293,7 @@ export function RecipientsCard({ state, onChange }: { state: EditorState; onChan
       <SectionHeader
         icon={Users}
         title="Recipients"
-        description="Everyone in the groups you pick, once each. People who declined email or unsubscribed are skipped."
+        info="Everyone in the groups you pick, once each. People who declined email or unsubscribed are skipped."
       />
       <CardContent className="space-y-4">
         {groups.isError ? (
@@ -398,7 +414,7 @@ export function PreviewCard({
       <SectionHeader
         icon={Eye}
         title="Preview"
-        description={description}
+        info={description}
         action={
           <Tabs value={device} onValueChange={(v) => setDevice(v as "desktop" | "mobile")}>
             <TabsList aria-label="Preview width">
