@@ -15,12 +15,11 @@ import { OrganizationPanel } from "@/components/organization/organization-panel"
  * there — so somebody following an old link to /settings finds everything else
  * exactly where it was.
  */
+// No page title: the organization's own card, with its name and logo, is the
+// top of the page.
 export default function OrganizationPage() {
   return (
     <div className="mx-auto w-full max-w-5xl">
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-black dark:text-white">My Organization</h1>
-      </div>
       <OrganizationPanel />
     </div>
   )

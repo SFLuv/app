@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,11 +10,13 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { InfoTip } from "@/components/ui/info-tip"
 import { ArrowUpRight, Award, Crown, LogOut, Pencil, Upload } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { useApp } from "@/context/AppProvider"
 import { LogoCropModal } from "./logo-crop-modal"
 import { formatCredentialLabel } from "@/lib/credential-labels"
+import { cn } from "@/lib/utils"
 import type { OrgMemberEndpoints, OrganizationView, OrgRoleType } from "@/types/organization"
 import { MemberDirectory } from "@/components/organization/member-directory"
 import { organizationPanels } from "@/lib/organization-panels"
@@ -30,31 +32,45 @@ const roleLabels: Record<OrgRoleType, string> = {
  * The organization's panels, the same ones the sidebar lists under My
  * Organization and by the same rules (lib/organization-panels), so every panel
  * reachable from the sidebar is reachable from here too.
+ *
+ * Each panel is one tile that opens it anywhere it's clicked: its name is a
+ * link stretched over the whole tile. What the panel is for sits in an InfoTip
+ * layered above that link, since a tooltip can't sit inside one.
  */
-function PanelsCard({ issuerScopes }: { issuerScopes?: string[] }) {
+function PanelsCard({ issuerScopes, beside }: { issuerScopes?: string[]; beside?: boolean }) {
   const { user } = useApp()
-  const router = useRouter()
   const panels = organizationPanels(user)
   if (panels.length === 0) return null
   return (
     <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-lg text-black dark:text-white">Panels</CardTitle>
-        <CardDescription>Where the work of this organization's roles gets done.</CardDescription>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-lg text-black dark:text-white">
+          Panels
+          <InfoTip>Where the work of this organization&apos;s roles gets done.</InfoTip>
+        </CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-3 sm:grid-cols-2">
+      <CardContent className={cn("grid gap-3", beside ? "sm:grid-cols-2 lg:grid-cols-1" : "sm:grid-cols-2")}>
         {panels.map((panel) => {
           const Icon = panel.icon
           return (
-            <div key={panel.path} className="flex flex-col gap-3 rounded-lg border p-4">
-              <div className="flex items-start gap-3">
+            <div
+              key={panel.path}
+              className="group relative flex flex-col gap-3 rounded-lg border p-4 transition-colors focus-within:ring-2 focus-within:ring-ring hover:border-primary/40 hover:bg-primary/[0.04]"
+            >
+              <div className="flex items-center gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                   <Icon className="h-4 w-4" aria-hidden />
                 </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-black dark:text-white">{panel.title}</p>
-                  <p className="text-sm text-muted-foreground">{panel.description}</p>
-                </div>
+                <Link
+                  href={panel.path}
+                  className="min-w-0 flex-1 truncate text-sm font-semibold text-black outline-none after:absolute after:inset-0 after:rounded-lg dark:text-white"
+                >
+                  {panel.title}
+                </Link>
+                <InfoTip className="relative z-10" label={`About the ${panel.title}`}>
+                  {panel.description}
+                </InfoTip>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden />
               </div>
               {panel.role === "issuer" && (issuerScopes?.length ?? 0) > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -68,10 +84,6 @@ function PanelsCard({ issuerScopes }: { issuerScopes?: string[] }) {
                   ))}
                 </div>
               )}
-              <Button variant="outline" size="sm" className="mt-auto self-start" onClick={() => router.push(panel.path)}>
-                Open
-                <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
-              </Button>
             </div>
           )
         })}
@@ -249,6 +261,10 @@ export function OrganizationPanel() {
   const requestableRoles = (Object.keys(roleLabels) as OrgRoleType[]).filter(
     (rt) => !view.roles.some((r) => r.role_type === rt && r.status !== "rejected"),
   )
+  // Panels and the role request sit side by side on a computer when both show.
+  const hasPanels = organizationPanels(user).length > 0
+  const canRequest = requestableRoles.length > 0
+  const needsEmail = requestRole === "proposer" || requestRole === "supervisor" || requestRole === "issuer"
 
   return (
     <div className="space-y-6">
@@ -317,44 +333,51 @@ export function OrganizationPanel() {
         </CardHeader>
       </Card>
 
-      <PanelsCard issuerScopes={view.issuer_scopes} />
+      {(hasPanels || canRequest) && (
+        <div className={cn("grid items-start gap-6", hasPanels && canRequest && "lg:grid-cols-2")}>
+          <PanelsCard issuerScopes={view.issuer_scopes} beside={canRequest} />
 
-      {/* Role request */}
-      {requestableRoles.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-lg text-black dark:text-white">Request a role</CardTitle>
-            <CardDescription>Request additional platform roles for this organization.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <Label className="text-xs">Role</Label>
-              <Select value={requestRole} onValueChange={(v) => setRequestRole(v as OrgRoleType)}>
-                <SelectTrigger className="w-44">
-                  <SelectValue placeholder="Select role" />
-                </SelectTrigger>
-                <SelectContent>
-                  {requestableRoles.map((rt) => (
-                    <SelectItem key={rt} value={rt}>{roleLabels[rt]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {(requestRole === "proposer" || requestRole === "supervisor" || requestRole === "issuer") && (
-              <div className="space-y-1">
-                <Label className="text-xs">Notification email</Label>
-                <Input className="w-56" type="email" placeholder="you@example.org" value={requestEmail} onChange={(e) => setRequestEmail(e.target.value)} />
-              </div>
-            )}
-            <Button
-              className="bg-primary hover:bg-primary/90"
-              disabled={busy || !requestRole || ((requestRole === "proposer" || requestRole === "supervisor" || requestRole === "issuer") && !requestEmail.trim())}
-              onClick={submitRoleRequest}
-            >
-              Submit request
-            </Button>
-          </CardContent>
-        </Card>
+          {canRequest && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg text-black dark:text-white">
+                  Request a role
+                  <InfoTip>Ask for another platform role for this organization. An admin reviews each request.</InfoTip>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="org-request-role">Role</Label>
+                  <Select value={requestRole} onValueChange={(v) => setRequestRole(v as OrgRoleType)}>
+                    <SelectTrigger id="org-request-role">
+                      <SelectValue placeholder="Select role" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {requestableRoles.map((rt) => (
+                        <SelectItem key={rt} value={rt}>{roleLabels[rt]}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {needsEmail && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="org-request-email">Notification email</Label>
+                    <Input
+                      id="org-request-email"
+                      type="email"
+                      placeholder="you@example.org"
+                      value={requestEmail}
+                      onChange={(e) => setRequestEmail(e.target.value)}
+                    />
+                  </div>
+                )}
+                <Button disabled={busy || !requestRole || (needsEmail && !requestEmail.trim())} onClick={submitRoleRequest}>
+                  Submit request
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
 
       <MemberDirectory
