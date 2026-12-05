@@ -65,6 +65,6 @@ The backend runs with `CRM_MAIL_PROVIDER=mock`. It serves Google sign-in and the
    suggest and link.
 
 Mailboxes and connections persist in `tmp/mock-gmail.json`. The key that seals connections is minted once into
-`tmp/connectors.key`. Set `CRM_MAIL_PROVIDER=google` and `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` in `.dev.env`
+`tmp/connectors.key`. Set `CRM_MAIL_PROVIDER=google` and `CRM_GOOGLE_CLIENT_ID`/`CRM_GOOGLE_CLIENT_SECRET` in `.dev.env`
 to use real Gmail instead.
 

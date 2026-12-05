@@ -81,14 +81,14 @@ type Config struct {
 	AllowedDomain string
 }
 
-// ConfigFromEnv reads GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and the web
+// ConfigFromEnv reads CRM_GOOGLE_CLIENT_ID, CRM_GOOGLE_CLIENT_SECRET and the web
 // app's address. Google returns the person to a CRM page in the web app, not
 // to the backend: that page finishes the sign-in with the person's own
 // session, which is what ties a sign-in to whoever started it.
 func ConfigFromEnv() (Config, error) {
 	c := Config{
-		ClientID:      strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
-		ClientSecret:  strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
+		ClientID:      strings.TrimSpace(os.Getenv("CRM_GOOGLE_CLIENT_ID")),
+		ClientSecret:  strings.TrimSpace(os.Getenv("CRM_GOOGLE_CLIENT_SECRET")),
 		AllowedDomain: strings.ToLower(strings.TrimSpace(os.Getenv("CRM_MAIL_DOMAIN"))),
 	}
 	if c.AllowedDomain == "" {

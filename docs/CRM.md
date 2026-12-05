@@ -197,13 +197,15 @@ Each call runs as the signed-in person through `handlers.CRMAgent`, re-checks `c
 
 1. Grant CRM permissions in the organization's member settings (house organization).
 2. For Gmail:
-    1. Create a Google Cloud project under the Workspace organization and enable the Gmail API.
+    1. Create a Google Cloud project for the CRM under the sfluv.org Workspace organization and enable the Gmail API.
+       Keep it apart from the project that holds the Google Maps keys: a project has one consent screen, and the Maps
+       keys are public in the web app while this client's secret guards everyone's mailbox.
     2. Set its OAuth consent screen to Internal.
     3. Create a web OAuth client with the redirect URI `${APP_BASE_URL}/crm/mail/callback`. That's a CRM page in the web
        app, which finishes the sign-in with the person's own session. A sign-in started by one person can't connect a
        mailbox to anyone else.
-    4. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `CONNECTORS_ENCRYPTION_KEY` (`openssl rand -hex 32`).
-3. Migrations 1.89–1.95 create everything; the default pipeline and the self-updating email groups are made on
+    4. Set `CRM_GOOGLE_CLIENT_ID`, `CRM_GOOGLE_CLIENT_SECRET` and `CONNECTORS_ENCRYPTION_KEY` (`openssl rand -hex 32`).
+3. Migrations 1.90–1.96 create everything; the default pipeline and the self-updating email groups are made on
    first use.
 
 ## Where things are

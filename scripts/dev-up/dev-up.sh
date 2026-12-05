@@ -1483,7 +1483,7 @@ if [[ "$RUN_BACKEND" -eq 1 ]]; then
   # the Gmail API itself from /dev/gmail, with seeded mailboxes, so the inbox,
   # linking, sending and the background mail jobs all run with no Google
   # account. Its mailboxes and connections persist in tmp/, across restarts.
-  # CRM_MAIL_PROVIDER=google with GOOGLE_CLIENT_ID/SECRET from a real OAuth
+  # CRM_MAIL_PROVIDER=google with CRM_GOOGLE_CLIENT_ID/SECRET from a real OAuth
   # client (redirect https://localhost:3000/crm/mail/callback) talks to Gmail.
   #
   # Connections are sealed with CONNECTORS_ENCRYPTION_KEY. A throwaway one is
@@ -1502,8 +1502,8 @@ if [[ "$RUN_BACKEND" -eq 1 ]]; then
     "CRM_MAIL_MOCK_STATE=$TMP_DIR/mock-gmail.json"
     "CRM_MAIL_DOMAIN=${CRM_MAIL_DOMAIN:-sfluv.org}"
     "CONNECTORS_ENCRYPTION_KEY=$CONNECTORS_ENCRYPTION_KEY"
-    "GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}"
-    "GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}"
+    "CRM_GOOGLE_CLIENT_ID=${CRM_GOOGLE_CLIENT_ID:-}"
+    "CRM_GOOGLE_CLIENT_SECRET=${CRM_GOOGLE_CLIENT_SECRET:-}"
   )
   printf '%s\n' "${BACKEND_ENV[@]}" | grep -v '^CONNECTORS_ENCRYPTION_KEY=' > "$TMP_DIR/backend.dev.env"
   start_bg backend "$ROOT/backend" "$LOG_DIR/backend.log" env "${BACKEND_ENV[@]}" go run ./cmd/server

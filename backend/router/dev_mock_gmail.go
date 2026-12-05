@@ -33,7 +33,7 @@ func mountMockGmail(r chi.Router) {
 		base = "http://localhost:" + port
 	}
 	base += "/dev/gmail"
-	clientId, clientSecret := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")), strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET"))
+	clientId, clientSecret := strings.TrimSpace(os.Getenv("CRM_GOOGLE_CLIENT_ID")), strings.TrimSpace(os.Getenv("CRM_GOOGLE_CLIENT_SECRET"))
 	if clientId == "" {
 		clientId = crmmail.MockClientID
 	}
