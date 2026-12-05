@@ -1,12 +1,14 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Bot, Eye, FileText, Link2, Mail, ScrollText, SlidersHorizontal, Tag, Workflow, type LucideIcon } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { pageTabsListClass } from "@/components/page-header"
+import { cn } from "@/lib/utils"
 import { useCrmCan } from "@/components/crm/crm-shell"
 import { AgentsSettings } from "@/components/crm/settings/agents-settings"
 import { FieldsSettings } from "@/components/crm/settings/fields-settings"
@@ -19,8 +21,10 @@ import { WarpHistorySettings, WarpLogSettings } from "@/components/crm/settings/
 import type { CrmPermissions } from "@/types/crm"
 
 /**
- * CRM settings: a tab for each section above the selected one, chosen by
- * ?section= so a section can be linked to.
+ * CRM settings: a tab for each section, chosen by ?section= so a section can
+ * be linked to. On a wide screen the tabs are a list down the left beside the
+ * open section; narrower, they are one row above it that scrolls sideways.
+ * The CRM's own header is the page title, so there is no second heading here.
  */
 
 export interface CrmSettingsSection {
@@ -40,21 +44,22 @@ export const CRM_SETTINGS_SECTIONS: CrmSettingsSection[] = [
     id: "pipelines",
     label: "Pipelines",
     icon: Workflow,
-    description: "The pipelines deals move through, and each one's stages. Every deal sits in one pipeline's stage.",
+    description:
+      "The pipelines deals move through, and each one's stages. Every deal sits in one pipeline's stage. Shared by everyone in the CRM.",
     render: () => <PipelinesSettings />,
   },
   {
     id: "fields",
     label: "Custom fields",
     icon: SlidersHorizontal,
-    description: "Extra fields on contacts, organizations and deals, beyond the built-in ones.",
+    description: "Extra fields on contacts, organizations and deals, beyond the built-in ones. Shared by everyone in the CRM.",
     render: () => <FieldsSettings />,
   },
   {
     id: "tags",
     label: "Tags",
     icon: Tag,
-    description: "The tags records can carry, and their colors.",
+    description: "The tags records can carry, and their colors. Shared by everyone in the CRM.",
     render: () => <TagsSettings />,
   },
   {
@@ -109,11 +114,29 @@ export const CRM_SETTINGS_SECTIONS: CrmSettingsSection[] = [
   },
 ]
 
+/**
+ * Whether the tabs are drawn as the side list (Tailwind's lg and up). The
+ * layout itself is plain CSS; this only tells the tabs which arrow keys move
+ * between them, so they match the direction they are laid out in.
+ */
+function useSideNav() {
+  const [side, setSide] = useState(false)
+  useEffect(() => {
+    const mql = window.matchMedia("(min-width: 1024px)")
+    const sync = () => setSide(mql.matches)
+    sync()
+    mql.addEventListener("change", sync)
+    return () => mql.removeEventListener("change", sync)
+  }, [])
+  return side
+}
+
 export function CrmSettingsPage() {
   const can = useCrmCan()
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const sideNav = useSideNav()
 
   const sections = CRM_SETTINGS_SECTIONS.filter((s) => !s.needs || can[s.needs])
   const requested = searchParams.get("section")
@@ -130,33 +153,34 @@ export function CrmSettingsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="flex items-center gap-2 text-xl font-semibold">
-          Settings
-          <InfoTip>
-            The CRM&apos;s shared setup (pipelines, fields, tags) and your own: mail, agents and who has viewed your CRM.
-          </InfoTip>
-        </h2>
-      </div>
-
-      <Tabs value={active.id} onValueChange={select} className="space-y-4">
-        <TabsList aria-label="CRM settings sections" className="flex h-auto w-full flex-wrap gap-1 bg-secondary p-1">
+    <Tabs
+      value={active.id}
+      onValueChange={select}
+      orientation={sideNav ? "vertical" : "horizontal"}
+      className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6"
+    >
+      <div className="-mx-1 overflow-x-auto px-1 py-0.5 lg:sticky lg:top-4 lg:mx-0 lg:w-56 lg:shrink-0 lg:overflow-visible lg:p-0">
+        <TabsList
+          aria-label="CRM settings sections"
+          className={cn(pageTabsListClass, "lg:h-auto lg:w-full lg:flex-col lg:items-stretch lg:gap-0.5")}
+        >
           {sections.map((s) => {
             const Icon = s.icon
             return (
-              <TabsTrigger key={s.id} value={s.id} className="flex-1 gap-2">
+              <TabsTrigger key={s.id} value={s.id} className="gap-2 lg:justify-start">
                 <Icon className="h-4 w-4 shrink-0" />
                 {s.label}
               </TabsTrigger>
             )
           })}
         </TabsList>
+      </div>
 
+      <div className="min-w-0 flex-1">
         {sections.map((s) => {
           const Icon = s.icon
           return (
-            <TabsContent key={s.id} value={s.id}>
+            <TabsContent key={s.id} value={s.id} className="mt-0">
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -170,7 +194,7 @@ export function CrmSettingsPage() {
             </TabsContent>
           )
         })}
-      </Tabs>
-    </div>
+      </div>
+    </Tabs>
   )
 }

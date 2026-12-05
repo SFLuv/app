@@ -15,8 +15,6 @@ interface AddEventModalProps {
 }
 
 export function DeleteEventModal({ open, onOpenChange, event, handleDeleteEvent, deleteEventError }: AddEventModalProps) {
-  if(!event) return
-
   const [deleteError, setDeleteError]= useState<string | null>()
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
 
@@ -28,6 +26,8 @@ export function DeleteEventModal({ open, onOpenChange, event, handleDeleteEvent,
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
 
     e.preventDefault()
+    if (!event) return
+    setIsSubmitting(true)
 
     await handleDeleteEvent(event.id)
     if(!deleteEventError) {
@@ -39,6 +39,9 @@ export function DeleteEventModal({ open, onOpenChange, event, handleDeleteEvent,
     setIsSubmitting(false)
   }
 
+  // After the hooks, never before them: an early return ahead of a hook
+  // changes how many hooks run once the event arrives, which React refuses.
+  if (!event) return null
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -50,8 +53,8 @@ export function DeleteEventModal({ open, onOpenChange, event, handleDeleteEvent,
           </DialogDescription>
         </DialogHeader>
         {isSubmitting ?
-          <div className="min-h-screen flex items-center justify-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#eb6c6c]"></div>
+          <div className="flex items-center justify-center py-10" role="status" aria-label="Deleting event">
+            <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-[#eb6c6c]"></div>
           </div>
         :
           <form

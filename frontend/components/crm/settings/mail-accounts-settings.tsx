@@ -5,9 +5,8 @@ import { Loader2, Mail, Plus, RotateCw, Unplug } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { CrmEmpty } from "@/components/crm/crm-shell"
 import { MailSetupProblem, useConnectGmail, useMailCallbackNotice } from "@/components/crm/inbox-shared"
-import { ConfirmDialog, SettingsError, SettingsLoading, toastFailure } from "@/components/crm/settings/shared"
+import { ConfirmDialog, SettingsEmpty, SettingsError, SettingsLoading, toastFailure } from "@/components/crm/settings/shared"
 import { toast } from "@/hooks/use-toast"
 import { formatDate, timeAgo, useCrmWrite } from "@/lib/crm/api"
 import { useCrmMailAccounts, type CrmMailAccount } from "@/lib/crm/mail"
@@ -52,7 +51,7 @@ export function MailAccountsSettings() {
       {!data.configured && <MailSetupProblem problem={data.setup_problem} />}
 
       {list.length === 0 ? (
-        <CrmEmpty
+        <SettingsEmpty
           icon={Mail}
           title="No Gmail accounts connected"
           body={data.configured ? `Connect your ${domain} account to use the inbox and send mail from records.` : undefined}

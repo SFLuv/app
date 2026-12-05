@@ -1,7 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { AlertTriangle, Loader2, Lock } from "lucide-react"
+import { AlertTriangle, Loader2, Lock, type LucideIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -58,6 +58,34 @@ export function SettingsAlert({
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
       <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
+
+/**
+ * A section's empty state. The same content as CrmEmpty, drawn as a plain
+ * dashed block rather than a Card, because every section already sits inside
+ * the settings page's card.
+ */
+export function SettingsEmpty({
+  icon: Icon,
+  title,
+  body,
+  action,
+}: {
+  icon: LucideIcon
+  title: string
+  body?: ReactNode
+  action?: ReactNode
+}) {
+  return (
+    <div className="flex flex-col items-center rounded-lg border border-dashed px-6 py-10 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-header">
+        <Icon className="h-6 w-6 text-muted-foreground" aria-hidden />
+      </span>
+      <p className="mt-4 text-lg font-semibold">{title}</p>
+      {body ? <div className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{body}</div> : null}
+      {action ? <div className="mt-6 flex justify-center">{action}</div> : null}
     </div>
   )
 }

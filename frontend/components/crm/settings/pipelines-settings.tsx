@@ -5,11 +5,9 @@ import { ArrowDown, ArrowUp, GripVertical, Handshake, Loader2, Pencil, Plus, Tra
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { CrmEmpty } from "@/components/crm/crm-shell"
 import { toast } from "@/hooks/use-toast"
 import { useCrmMeta, useCrmWrite, type CrmPipeline, type CrmStage } from "@/lib/crm/api"
 import { cn } from "@/lib/utils"
@@ -17,6 +15,7 @@ import {
   ConfirmDialog,
   ReadOnlyNote,
   SettingsAlert,
+  SettingsEmpty,
   SettingsError,
   SettingsLoading,
   ValidationList,
@@ -102,7 +101,7 @@ export function PipelinesSettings() {
       {editing === "new" && <PipelineEditor onClose={() => setEditing(null)} />}
 
       {pipelines.length === 0 && editing !== "new" ? (
-        <CrmEmpty icon={Handshake} title="No pipelines yet" body="Add one to start tracking deals through stages." />
+        <SettingsEmpty icon={Handshake} title="No pipelines yet" body="Add one to start tracking deals through stages." />
       ) : (
         pipelines.map((p) =>
           editing === p.id ? (
@@ -149,13 +148,13 @@ function PipelineCard({
 }) {
   const open = pipeline.stages.filter((s) => s.outcome === "open").length
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1.5">
-          <CardTitle className="truncate text-lg leading-snug">{pipeline.name}</CardTitle>
-          <CardDescription>
+    <section className="space-y-3 rounded-lg border p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h3 className="truncate text-base font-semibold leading-snug">{pipeline.name}</h3>
+          <p className="text-sm text-muted-foreground">
             {pipeline.stages.length === 1 ? "1 stage" : `${pipeline.stages.length} stages`} · {open} open
-          </CardDescription>
+          </p>
         </div>
         {editable && (
           <div className="flex shrink-0 gap-1.5">
@@ -177,24 +176,22 @@ function PipelineCard({
             )}
           </div>
         )}
-      </CardHeader>
+      </div>
       {pipeline.stages.length > 0 && (
-        <CardContent>
-          <ol className="divide-y rounded-lg border">
-            {pipeline.stages.map((s, i) => (
-              <li key={s.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-                <span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
-                <span className="min-w-0 flex-1 truncate">{s.name}</span>
-                <span className="shrink-0 tabular-nums text-muted-foreground">{s.probability}%</span>
-                <span className="w-14 shrink-0 text-right">
-                  <OutcomeBadge outcome={s.outcome} />
-                </span>
-              </li>
-            ))}
-          </ol>
-        </CardContent>
+        <ol className="divide-y rounded-md border">
+          {pipeline.stages.map((s, i) => (
+            <li key={s.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate">{s.name}</span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">{s.probability}%</span>
+              <span className="w-14 shrink-0 text-right">
+                <OutcomeBadge outcome={s.outcome} />
+              </span>
+            </li>
+          ))}
+        </ol>
       )}
-    </Card>
+    </section>
   )
 }
 
@@ -330,15 +327,15 @@ function PipelineEditor({ pipeline, onClose }: { pipeline?: CrmPipeline; onClose
   const pending = save.isPending
 
   return (
-    <Card className="border-primary/40">
-      <CardHeader className="flex-row items-start justify-between gap-3">
-        <CardTitle className="text-lg leading-snug">{pipeline ? `Edit ${pipeline.name}` : "New pipeline"}</CardTitle>
+    <section className="space-y-4 rounded-lg border border-primary/40 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="text-base font-semibold leading-snug">{pipeline ? `Edit ${pipeline.name}` : "New pipeline"}</h3>
         <Button size="icon" variant="ghost" className="-mr-2 -mt-2 h-8 w-8" onClick={onClose} disabled={pending} aria-label="Cancel">
           <X className="h-4 w-4" />
         </Button>
-      </CardHeader>
+      </div>
 
-      <CardContent className="space-y-4">
+      <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor={`pipeline-name-${pipeline?.id ?? "new"}`}>Name</Label>
           <Input
@@ -510,8 +507,8 @@ function PipelineEditor({ pipeline, onClose }: { pipeline?: CrmPipeline; onClose
             {pipeline ? "Save pipeline" : "Add pipeline"}
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   )
 }
 
