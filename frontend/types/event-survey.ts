@@ -7,8 +7,12 @@ export interface EventSurveyQuestion {
   kind: SurveyQuestionKind
   prompt: string
   options?: string[]
+  /** A rating question's top score (1 to scale_max); missing means 5. */
+  scale_max?: number
   required: boolean
 }
+
+export const ratingMax = (q: EventSurveyQuestion): number => q.scale_max || 5
 
 export interface EventSurvey {
   event_id: string

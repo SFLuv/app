@@ -92,7 +92,16 @@ func validateSurveyRequest(req *structs.EventSurveyRequest) (*structs.EventSurve
 			return nil, fmt.Sprintf("question %d is too long", n)
 		}
 		switch clean.Kind {
-		case structs.SurveyQuestionRating, structs.SurveyQuestionText:
+		case structs.SurveyQuestionRating:
+			max := q.ScaleMax
+			if max == 0 {
+				max = structs.SurveyRatingDefaultMax
+			}
+			if max < structs.SurveyRatingMinMax || max > structs.SurveyRatingMaxMax {
+				return nil, fmt.Sprintf("question %d's scale must run from 1 to between %d and %d", n, structs.SurveyRatingMinMax, structs.SurveyRatingMaxMax)
+			}
+			clean.ScaleMax = max
+		case structs.SurveyQuestionText:
 		case structs.SurveyQuestionChoice:
 			for _, o := range q.Options {
 				o = strings.TrimSpace(o)
@@ -137,8 +146,8 @@ func validateSurveyAnswers(questions []*structs.EventSurveyQuestion, answers []*
 			switch q.Kind {
 			case structs.SurveyQuestionRating:
 				if a.Rating != nil {
-					if *a.Rating < 1 || *a.Rating > 5 {
-						return nil, fmt.Sprintf("question %d needs a rating from 1 to 5", n)
+					if max := q.RatingMax(); *a.Rating < 1 || *a.Rating > max {
+						return nil, fmt.Sprintf("question %d needs a rating from 1 to %d", n, max)
 					}
 					r := *a.Rating
 					clean.Rating = &r

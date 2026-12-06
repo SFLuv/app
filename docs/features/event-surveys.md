@@ -43,7 +43,7 @@ An event's QR codes are single-use, one per person. The same printed code does t
 - `event_survey_responses(id, event_id → events, user_id, address, questions JSONB (snapshot),
   answers JSONB, bonus_sfluv, payout_state, payout_attempt, payout_ledger_id, submitted_at, …)`
 
-Question kinds: `rating` (1–5), `choice` (one of 2–8 options), `text` (≤1000 chars). Up to 12 questions.
+Question kinds: `rating` (1 to `scale_max`, 2–10, default 5; changing the scale gives the question a new id, like a type change), `choice` (one of 2–8 options), `text` (≤1000 chars). Up to 12 questions.
 
 ## Routes
 
