@@ -5,7 +5,7 @@ package structs
 // pays a bonus once per person per event. See docs/features/event-surveys.md.
 
 const (
-	SurveyQuestionRating = "rating" // 1 to 5
+	SurveyQuestionRating = "rating" // 1 to ScaleMax (default 5)
 	SurveyQuestionChoice = "choice" // one of Options
 	SurveyQuestionText   = "text"   // short free text
 )
@@ -26,6 +26,24 @@ type EventSurveyQuestion struct {
 	Prompt   string   `json:"prompt"`
 	Options  []string `json:"options,omitempty"`
 	Required bool     `json:"required"`
+	// ScaleMax is a rating question's top score: the scale runs 1 to ScaleMax.
+	// Zero means 5, which every survey saved before the scale was choosable
+	// used. Glide asked for 1 to 4.
+	ScaleMax int `json:"scale_max,omitempty"`
+}
+
+const (
+	SurveyRatingDefaultMax = 5
+	SurveyRatingMinMax     = 2
+	SurveyRatingMaxMax     = 10
+)
+
+// RatingMax is the top of a rating question's scale.
+func (q *EventSurveyQuestion) RatingMax() int {
+	if q.ScaleMax == 0 {
+		return SurveyRatingDefaultMax
+	}
+	return q.ScaleMax
 }
 
 type EventSurvey struct {

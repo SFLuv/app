@@ -5,7 +5,7 @@ import { Download, Loader2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { useApp } from "@/context/AppProvider"
-import { EventSurveyQuestion, EventSurveyResponse } from "@/types/event-survey"
+import { EventSurveyQuestion, EventSurveyResponse, ratingMax } from "@/types/event-survey"
 
 const payoutLabel: Record<string, string> = {
   paid: "Paid",
@@ -72,13 +72,13 @@ export function SurveyResponses({ surveyPath, eventId, fileName, eventTitles }: 
   }
 
   const ratingSummary = useMemo(() => {
-    const sums: Record<string, { prompt: string; total: number; count: number }> = {}
+    const sums: Record<string, { prompt: string; max: number; total: number; count: number }> = {}
     for (const r of responses || []) {
       for (const q of r.questions) {
         if (q.kind !== "rating") continue
         const a = r.answers.find((x) => x.question_id === q.id)
         if (a?.rating == null) continue
-        sums[q.id] ??= { prompt: q.prompt, total: 0, count: 0 }
+        sums[q.id] ??= { prompt: q.prompt, max: ratingMax(q), total: 0, count: 0 }
         sums[q.id].total += a.rating
         sums[q.id].count += 1
       }
@@ -89,7 +89,7 @@ export function SurveyResponses({ surveyPath, eventId, fileName, eventTitles }: 
   const answerText = (r: EventSurveyResponse, q: EventSurveyQuestion) => {
     const a = r.answers.find((x) => x.question_id === q.id)
     if (!a) return "—"
-    if (a.rating != null) return `${a.rating} / 5`
+    if (a.rating != null) return `${a.rating} / ${ratingMax(q)}`
     return a.choice || a.text || "—"
   }
 
@@ -121,7 +121,7 @@ export function SurveyResponses({ surveyPath, eventId, fileName, eventTitles }: 
             <div className="space-y-1 rounded-md bg-muted px-3 py-2 text-sm">
               {ratingSummary.map((s) => (
                 <div key={s.prompt}>
-                  <span className="font-semibold">{(s.total / s.count).toFixed(1)} / 5</span>{" "}
+                  <span className="font-semibold">{(s.total / s.count).toFixed(1)} / {s.max}</span>{" "}
                   <span className="text-muted-foreground">
                     {s.prompt} ({s.count})
                   </span>

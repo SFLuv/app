@@ -11,6 +11,7 @@ import {
   EventSurveyQuestion,
   EventSurveySubmitResponse,
   EventSurveyView,
+  ratingMax,
 } from "@/types/event-survey"
 
 type Phase = "loading" | "need_login" | "none" | "form" | "sending" | "done" | "error"
@@ -230,8 +231,9 @@ export default function EventSurveyPage() {
               {!q.required && <span className="ml-1 font-normal text-muted-foreground">(optional)</span>}
             </legend>
             {q.kind === "rating" && (
-              <div className="grid grid-cols-5 gap-2">
-                {[1, 2, 3, 4, 5].map((n) => {
+              <div className="space-y-1">
+              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${ratingMax(q)}, minmax(0, 1fr))` }}>
+                {Array.from({ length: ratingMax(q) }, (_, i) => i + 1).map((n) => {
                   const selected = answers[q.id]?.rating === n
                   return (
                     <button
@@ -249,8 +251,11 @@ export default function EventSurveyPage() {
                     </button>
                   )
                 })}
-                <span className="col-span-2 text-xs text-muted-foreground">1 = poor</span>
-                <span className="col-span-3 text-right text-xs text-muted-foreground">5 = great</span>
+              </div>
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>1 = poor</span>
+                <span>{ratingMax(q)} = great</span>
+              </div>
               </div>
             )}
             {q.kind === "choice" && (

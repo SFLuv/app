@@ -612,14 +612,23 @@ func (a *AppService) AdminReviewSurveyBonus(w http.ResponseWriter, r *http.Reque
 // (a 1-5 rating turned into a short answer) would put ratings and text in one
 // column. As a new question it gets its own column; old answers stay with the
 // old one. Rewording a question, or editing a choice's options, keeps its id.
+//
+// A rating whose scale changes (1-5 to 1-4) is a new question for the same
+// reason: a 4 out of 5 and a 4 out of 4 do not average together.
 func renewChangedQuestionIds(before, after []*structs.EventSurveyQuestion) []*structs.EventSurveyQuestion {
-	kinds := map[string]string{}
+	shapes := map[string]string{}
+	shape := func(q *structs.EventSurveyQuestion) string {
+		if q.Kind == structs.SurveyQuestionRating {
+			return fmt.Sprintf("%s:%d", q.Kind, q.RatingMax())
+		}
+		return q.Kind
+	}
 	for _, q := range before {
-		kinds[q.Id] = q.Kind
+		shapes[q.Id] = shape(q)
 	}
 	used := map[string]bool{}
 	for _, q := range after {
-		if kind, ok := kinds[q.Id]; ok && kind != q.Kind {
+		if was, ok := shapes[q.Id]; ok && was != shape(q) {
 			q.Id = uuid.NewString()[:8]
 		}
 		for used[q.Id] {
