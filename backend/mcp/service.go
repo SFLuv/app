@@ -56,6 +56,7 @@ func New(appDB, botDB, ponderDB *pgxpool.Pool, app *handlers.AppService, chainID
 func (s *Service) RegisterRoutes(r chi.Router) {
 	mcpServer := s.core.newServer()
 	s.core.registerExtraTools(mcpServer)
+	s.core.registerEventSignupTools(mcpServer)
 	s.core.registerAdminDataTools(mcpServer)
 	s.core.registerSentryTools(mcpServer)
 	s.core.registerGroupChatTools(mcpServer)
