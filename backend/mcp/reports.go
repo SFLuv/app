@@ -152,6 +152,7 @@ func (a *reportCore) reportCatalog(ctx context.Context, _ mcp.CallToolRequest) (
 			{"name": "workflow_report", "use": "workflow list with title/recurrence/counts/bounties; searchable by title/description"},
 			{"name": "workflow_detail", "use": "one workflow's steps + reported submission data (responses, step-not-possible, photo metadata)"},
 			{"name": "events_report", "use": "redemption/faucet events with creator + per-event code counts and $SFLUV redemption amounts"},
+			{"name": "event_signups_report", "use": "who signed up for volunteer events through our own form: name, email, event, sign-up time, confirmed/cancelled; filter by event or time window"},
 			{"name": "affiliate_report", "use": "affiliate organizations, status, allocations, balances, owner contact"},
 			{"name": "organizations_report", "use": "orgs with members, role approvals (affiliate/proposer/supervisor/issuer), allocations, issuer scopes"},
 			{"name": "improvers_report", "use": "improver volunteers with status, contact, rewards account, and credentials held"},
