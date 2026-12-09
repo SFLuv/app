@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/SFLuv/app/backend/structs"
+	"github.com/jackc/pgx/v5"
 )
 
 // Role requests, posted to the hub under each role's own topic.
@@ -126,4 +128,112 @@ func (a *AppService) resolveRoleRequestDecision(ctx context.Context, role string
 	case "rejected":
 		a.resolveRoleRequestAlert(ctx, role, subject, "Rejected in the admin panel")
 	}
+}
+
+// announceImproverRequest tells the improver team about a sign-up.
+//
+// Improvers are approved the moment they ask (UpsertImproverRequest), so for
+// nearly everybody there is no decision to wait on. Posting "waiting on a
+// decision" for them left an alert that nothing would ever clear, because only
+// an admin decision retracts it. An approved sign-up is filed straight to
+// history as an FYI instead. The decision alert is kept for a request that
+// somehow comes back still pending, so a change back to manual approval keeps
+// working without touching this.
+func (a *AppService) announceImproverRequest(ctx context.Context, improver *structs.Improver) {
+	if improver == nil {
+		return
+	}
+	name := strings.TrimSpace(improver.FirstName + " " + improver.LastName)
+	label := name
+	if label == "" {
+		label = improver.Email
+	}
+	fields := []structs.NotificationField{
+		{Label: "Name", Value: name},
+		{Label: "Email", Value: improver.Email},
+		{Label: "User", Value: improver.UserId},
+	}
+
+	if !strings.EqualFold(strings.TrimSpace(improver.Status), "approved") {
+		a.postRoleRequestAlert(ctx, roleRequestAlert{
+			Role:    "improver",
+			Subject: improver.UserId,
+			Label:   label,
+			Fields:  fields,
+		})
+		return
+	}
+
+	// A decision alert from before this change, or from a time the request
+	// was still pending, is settled now.
+	a.resolveRoleRequestAlert(ctx, "improver", improver.UserId, "Approved automatically on request")
+
+	a.notify(ctx, Alert{
+		Topic:         structs.NotificationTopicForRole("improver"),
+		Key:           fmt.Sprintf("improver_joined:%s", improver.UserId),
+		Kind:          structs.InternalKindNotice,
+		Title:         "New improver",
+		Subtitle:      label,
+		Body:          fmt.Sprintf("%s became an improver. Approved automatically, nothing to do.", label),
+		Fields:        append([]structs.NotificationField{{Label: "Who", Value: label}}, fields...),
+		Informational: true,
+	})
+}
+
+// reconcileImproverRequestAlerts closes improver "waiting on a decision"
+// alerts that can never be decided.
+//
+// Every improver sign-up between the hub going live and the change above left
+// one of these behind: the improver was already approved, so no admin decision
+// ever came to retract it. Runs once at boot. Only an improver who is still
+// pending keeps their alert; one who is approved, rejected or gone is settled.
+func (a *AppService) reconcileImproverRequestAlerts(ctx context.Context) {
+	if a.notifications == nil || a.db == nil {
+		return
+	}
+	const prefix = "role:improver:"
+	keys, err := a.notifications.LiveKeys(ctx, prefix)
+	if err != nil {
+		a.logger.Logf("improver alert cleanup: could not list live alerts: %s", err)
+		return
+	}
+
+	closed, kept := 0, 0
+	for _, key := range keys {
+		subject := strings.TrimPrefix(key, prefix)
+		if subject == "" {
+			continue
+		}
+		outcome := ""
+		improver, err := a.db.GetImproverByUser(ctx, subject)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			outcome = "No improver request on record any more"
+		case err != nil:
+			a.logger.Logf("improver alert cleanup: could not load %s: %s", subject, err)
+			continue
+		case strings.EqualFold(strings.TrimSpace(improver.Status), "pending"):
+			kept++
+			continue
+		case strings.EqualFold(strings.TrimSpace(improver.Status), "rejected"):
+			outcome = "Already rejected"
+		default:
+			outcome = "Approved automatically on request"
+		}
+		if err := a.notifications.Resolve(ctx, key, outcome); err != nil {
+			a.logger.Logf("improver alert cleanup: could not close %s: %s", key, err)
+			continue
+		}
+		closed++
+	}
+	a.logger.Logf("improver alert cleanup: %d live improver request alerts, closed %d, kept %d still pending", len(keys), closed, kept)
+}
+
+// StartImproverAlertCleanup runs the one-off cleanup in the background, so a
+// slow database never holds up the server starting.
+func StartImproverAlertCleanup(ctx context.Context, a *AppService) {
+	if a == nil {
+		return
+	}
+	go a.reconcileImproverRequestAlerts(ctx)
 }

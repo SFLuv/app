@@ -684,17 +684,7 @@ func (a *AppService) RequestImproverStatus(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-
-	a.postRoleRequestAlert(r.Context(), roleRequestAlert{
-		Role:    "improver",
-		Subject: improver.UserId,
-		Label:   strings.TrimSpace(improver.FirstName + " " + improver.LastName),
-		Fields: []structs.NotificationField{
-			{Label: "Name", Value: strings.TrimSpace(improver.FirstName + " " + improver.LastName)},
-			{Label: "Email", Value: improver.Email},
-			{Label: "User", Value: improver.UserId},
-		},
-	})
+	a.announceImproverRequest(r.Context(), improver)
 
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(improver)
