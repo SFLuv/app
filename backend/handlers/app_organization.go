@@ -535,5 +535,8 @@ func (a *AppService) AdminSetOrganizationRoleStatus(w http.ResponseWriter, r *ht
 			a.logger.Logf("notifications: could not retire %s: %s", key, err)
 		}
 	}
+	if req.Status == "approved" || req.Status == "rejected" {
+		a.settleLegacyRoleRequests(r.Context(), req.OrganizationId, strings.TrimSpace(req.RoleType), req.Status, "in the admin panel")
+	}
 	w.WriteHeader(http.StatusOK)
 }

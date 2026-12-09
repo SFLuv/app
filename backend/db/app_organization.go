@@ -1008,3 +1008,83 @@ func (a *AppDB) GetUserIdentities(ctx context.Context, userIds []string) (map[st
 	}
 	return result, rows.Err()
 }
+
+// legacyRoleTables maps an organization role to the per-user table the old
+// request endpoints still write (POST /affiliates/request and friends).
+var legacyRoleTables = map[string]string{
+	"affiliate":  "affiliates",
+	"proposer":   "proposers",
+	"supervisor": "supervisors",
+	"issuer":     "issuers",
+}
+
+// SyncLegacyRoleRequests carries an organization role decision onto the old
+// per-user request rows.
+//
+// The old request endpoints record two things: an organization role request
+// and a per-user row in affiliates/proposers/supervisors/issuers. Admins now
+// decide on the organization, so without this the per-user row stays
+// "pending" forever and the admin panel's per-role tabs keep listing it.
+// Only pending rows are touched, and only for the organization's members and
+// whoever requested the role. Returns those user ids, so the caller can retire
+// any per-user alerts for them.
+func (a *AppDB) SyncLegacyRoleRequests(ctx context.Context, orgId int64, roleType string, status string) ([]string, error) {
+	table, ok := legacyRoleTables[strings.TrimSpace(roleType)]
+	if !ok {
+		return nil, nil
+	}
+	rows, err := a.db.Query(ctx, `
+		SELECT user_id FROM organization_members WHERE organization_id = $1
+		UNION
+		SELECT requested_by FROM organization_roles
+		WHERE organization_id = $1 AND role_type = $2 AND COALESCE(requested_by, '') <> '';
+	`, orgId, roleType)
+	if err != nil {
+		return nil, fmt.Errorf("error loading users for organization %d: %w", orgId, err)
+	}
+	userIds := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		userIds = append(userIds, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(userIds) == 0 || (status != "approved" && status != "rejected") {
+		return userIds, nil
+	}
+	// table comes from the fixed map above, never from input.
+	if _, err := a.db.Exec(ctx, `
+		UPDATE `+table+`
+		SET status = $2, updated_at = NOW()
+		WHERE user_id = ANY($1::TEXT[]) AND status = 'pending';
+	`, userIds, status); err != nil {
+		return nil, fmt.Errorf("error syncing %s requests for organization %d: %w", table, orgId, err)
+	}
+	return userIds, nil
+}
+
+// OrganizationRoleDecisionForUser returns the organization a user belongs to
+// and that organization's status for a role, for settling per-user alerts.
+// found is false when the user has no organization or it has no such role.
+func (a *AppDB) OrganizationRoleDecisionForUser(ctx context.Context, userId string, roleType string) (orgId int64, status string, found bool, err error) {
+	err = a.db.QueryRow(ctx, `
+		SELECT r.organization_id, r.status
+		FROM organization_members om
+		JOIN organization_roles r ON r.organization_id = om.organization_id AND r.role_type = $2
+		WHERE om.user_id = $1
+		LIMIT 1;
+	`, userId, roleType).Scan(&orgId, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, "", false, nil
+	}
+	if err != nil {
+		return 0, "", false, err
+	}
+	return orgId, status, true, nil
+}
