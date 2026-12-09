@@ -60,6 +60,7 @@ func (s *Service) RegisterRoutes(r chi.Router) {
 	s.core.registerAdminDataTools(mcpServer)
 	s.core.registerSentryTools(mcpServer)
 	s.core.registerGroupChatTools(mcpServer)
+	s.core.registerChatAttachmentTools(mcpServer)
 	streamable := server.NewStreamableHTTPServer(mcpServer,
 		server.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context { return adminHTTPContext(ctx, r) }),
 	)

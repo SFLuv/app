@@ -29,7 +29,9 @@ import (
 // listed chat still finds the same one.
 //
 // Deleted messages come back as tombstones with no body; attachments are
-// described by kind and file name only, never their bytes.
+// described by id, position, kind and file name only, never their bytes.
+// chat_attachment (chat_attachment.go) returns an image's pixels, under the
+// same rule: readableChatSQL below is the one copy of it both tools use.
 
 const readableGroupChatsEnv = "MCP_READABLE_GROUP_CHAT_IDS"
 
@@ -52,6 +54,36 @@ func readableGroupChatIDs() (ids []int64, invalid []string) {
 	return ids, invalid
 }
 
+// chatAccess is what decides which chats a call may read: the allowlist and
+// the signed-in admin. It fails when neither can make any chat readable.
+func chatAccess(ctx context.Context) (allowed []int64, invalid []string, caller string, err error) {
+	allowed, invalid = readableGroupChatIDs()
+	if allowed == nil {
+		allowed = []int64{}
+	}
+	caller = adminUserFrom(ctx)
+	if len(allowed) == 0 && caller == "" {
+		return nil, invalid, "", errors.New("no group chats are readable: set " + readableGroupChatsEnv + " to a comma-separated list of conversation ids")
+	}
+	return allowed, invalid, caller, nil
+}
+
+// readableChatSQL is the access rule as a WHERE condition on conversations
+// aliased c: a live chat that is a listed group, or that the caller is a
+// current member of. allowedParam binds a bigint[] of listed ids and
+// callerParam the caller's user id (empty when unknown, which matches no
+// membership). Every MCP query that reads a chat's contents goes through it.
+func readableChatSQL(allowedParam, callerParam string) string {
+	return `c.deleted_at IS NULL
+					AND (
+						(c.id = ANY(` + allowedParam + `) AND c.kind = 'group')
+						OR (` + callerParam + ` <> '' AND EXISTS (
+							SELECT 1 FROM conversation_members m
+							WHERE m.conversation_id = c.id AND m.user_id = ` + callerParam + ` AND m.left_at IS NULL
+						))
+					)`
+}
+
 type groupChatSummary struct {
 	ID            int64   `json:"id"`
 	Title         string  `json:"title"`
@@ -61,8 +93,11 @@ type groupChatSummary struct {
 }
 
 type groupChatAttachment struct {
-	Kind     string `json:"kind"`
-	FileName string `json:"file_name,omitempty"`
+	ID          int64  `json:"id"`
+	Position    int    `json:"position"`
+	Kind        string `json:"kind"`
+	FileName    string `json:"file_name,omitempty"`
+	ContentType string `json:"content_type,omitempty"`
 }
 
 type groupChatMessage struct {
@@ -80,7 +115,7 @@ type groupChatMessage struct {
 
 func (a *reportCore) registerGroupChatTools(s *server.MCPServer) {
 	a.addTool(s, mcp.NewTool("group_chat_messages",
-		mcp.WithDescription("Read in-app chats: the group chats this server is configured to expose (MCP_READABLE_GROUP_CHAT_IDS), e.g. the SFLuv Dev chat where dev requests are posted, and every chat, group or one-to-one, that you (the admin signed in here) are a member of in the app. Call with no group to list the readable chats. Call with group (an id, or part of the title; a one-to-one chat's title is \"Chat with\" and the other person's name) to get its messages oldest-first. Use since (RFC3339 time) to get only new messages, or after_id to continue from the last message id you saw. Deleted messages have no body; attachments show kind and file name only."),
+		mcp.WithDescription("Read in-app chats: the group chats this server is configured to expose (MCP_READABLE_GROUP_CHAT_IDS), e.g. the SFLuv Dev chat where dev requests are posted, and every chat, group or one-to-one, that you (the admin signed in here) are a member of in the app. Call with no group to list the readable chats. Call with group (an id, or part of the title; a one-to-one chat's title is \"Chat with\" and the other person's name) to get its messages oldest-first. Use since (RFC3339 time) to get only new messages, or after_id to continue from the last message id you saw. Deleted messages have no body; attachments show id, position, kind, file name and content type. To see an image attachment, call chat_attachment with the message id (and the attachment id to pick one)."),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithString("group", mcp.Description("Group id, or a case-insensitive part of its title. Omit to list the readable groups.")),
 		mcp.WithString("since", mcp.Description("Only messages created at or after this RFC3339 time.")),
@@ -90,13 +125,9 @@ func (a *reportCore) registerGroupChatTools(s *server.MCPServer) {
 }
 
 func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallToolRequest) (any, error) {
-	allowed, invalid := readableGroupChatIDs()
-	if allowed == nil {
-		allowed = []int64{}
-	}
-	caller := adminUserFrom(ctx)
-	if len(allowed) == 0 && caller == "" {
-		return nil, errors.New("no group chats are readable: set " + readableGroupChatsEnv + " to a comma-separated list of conversation ids")
+	allowed, invalid, caller, err := chatAccess(ctx)
+	if err != nil {
+		return nil, err
 	}
 	group := strings.TrimSpace(request.GetString("group", ""))
 	var since *time.Time
@@ -114,7 +145,7 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 	groups := []groupChatSummary{}
 	messages := []groupChatMessage{}
 	var chosen *groupChatSummary
-	err := withReadOnlyTx(ctx, a.appDB, func(tx pgx.Tx) error {
+	err = withReadOnlyTx(ctx, a.appDB, func(tx pgx.Tx) error {
 		// The gate for everything below: a listed id that is a live group chat,
 		// or a live chat the caller is a current member of. A one-to-one chat
 		// has no title of its own; it is named for the other person in it.
@@ -132,14 +163,7 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 						WHERE o.conversation_id = c.id AND o.user_id <> $3 AND o.left_at IS NULL
 					), 'Chat') ELSE c.title END AS title
 				FROM conversations c
-				WHERE c.deleted_at IS NULL
-					AND (
-						(c.id = ANY($1) AND c.kind = 'group')
-						OR ($3 <> '' AND EXISTS (
-							SELECT 1 FROM conversation_members m
-							WHERE m.conversation_id = c.id AND m.user_id = $3 AND m.left_at IS NULL
-						))
-					)
+				WHERE `+readableChatSQL("$1", "$3")+`
 			)
 			SELECT
 				r.id,
@@ -253,7 +277,7 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 			}
 		}
 		rows, err = tx.Query(ctx, `
-			SELECT message_id, kind, file_name
+			SELECT message_id, id, position, kind, file_name, content_type
 			FROM message_attachments
 			WHERE message_id = ANY($1)
 			ORDER BY message_id, position;
@@ -265,7 +289,7 @@ func (a *reportCore) groupChatMessages(ctx context.Context, request mcp.CallTool
 		for rows.Next() {
 			var id int64
 			var att groupChatAttachment
-			if err := rows.Scan(&id, &att.Kind, &att.FileName); err != nil {
+			if err := rows.Scan(&id, &att.ID, &att.Position, &att.Kind, &att.FileName, &att.ContentType); err != nil {
 				return err
 			}
 			if i, ok := index[id]; ok {

@@ -592,6 +592,7 @@ func (a *reportCore) appStructure(ctx context.Context, _ mcp.CallToolRequest) (a
 			{"task": "Debug a mobile app error or a reported bug", "where": "Sentry (one login, ops@sfluv.org); read it here instead.", "data_tool": "sentry_issues, then sentry_issue and sentry_events"},
 			{"task": "See which app versions people are running", "where": "Not shown in one place in the app; read it here.", "data_tool": "client_versions_report"},
 			{"task": "See how a new release is spreading and whether it crashes", "where": "Sentry; read it here instead.", "data_tool": "sentry_release_health"},
+			{"task": "Read dev requests and bug reports posted in the SFLuv Dev chat, screenshots included", "where": "The in-app Messages tab (mobile app and web).", "data_tool": "group_chat_messages, then chat_attachment for a message's images"},
 			{"task": "Work out what one person was told about their W-9", "where": "Their user window in /admin Users shows part of it; the full trail is here.", "data_tool": "w9_person_detail"},
 		},
 		"example_questions": []map[string]string{
@@ -604,6 +605,6 @@ func (a *reportCore) appStructure(ctx context.Context, _ mcp.CallToolRequest) (a
 			{"question": "Someone says the app broke for them. What happened?", "how": "search_users for their id (a Privy DID), then sentry_issues (optionally version=, environment=preview|production); sentry_events on a likely issue shows whether it hit that DID, and sentry_issue shows the stack and the requests before it. A request_id there can be searched for in the backend's Railway logs."},
 		},
 		"amount_units_note": "Amounts are $SFLUV, never wei. Whole-$SFLUV fields end in _sfluv (event amounts, redemption totals). Base-unit fields end in _sfluv_base and use 6 decimals — divide by 1,000,000 for whole $SFLUV (transactions, financial_summary, workflow bounties, balances).",
-		"security_note":     "This MCP surface is read-only and admin-gated via Privy JWT. It never returns API keys, private keys, encrypted OAuth credentials, push tokens, W9 documents, PIN hashes, or workflow photo image bytes.",
+		"security_note":     "This MCP surface is read-only and admin-gated via Privy JWT. It never returns API keys, private keys, encrypted OAuth credentials, push tokens, W9 documents, PIN hashes, or workflow photo image bytes. The only image bytes it returns are chat images, through chat_attachment, from the same chats group_chat_messages can read.",
 	}, nil
 }
