@@ -229,11 +229,89 @@ func (a *AppService) reconcileImproverRequestAlerts(ctx context.Context) {
 	a.logger.Logf("improver alert cleanup: %d live improver request alerts, closed %d, kept %d still pending", len(keys), closed, kept)
 }
 
-// StartImproverAlertCleanup runs the one-off cleanup in the background, so a
+// settleLegacyRoleRequests carries an organization role decision onto the
+// per-user request the old endpoints also recorded: its row in
+// affiliates/proposers/supervisors/issuers, and its "waiting on a decision"
+// alert (role:<role>:<user>).
+//
+// Deciding on the organization used to retire only the org_role alert, so an
+// affiliate approved there kept a per-user alert and a "pending" row forever
+// (Curry Senior Center, Dec 2026).
+func (a *AppService) settleLegacyRoleRequests(ctx context.Context, orgId int64, roleType string, status string, where string) int {
+	if a.db == nil {
+		return 0
+	}
+	userIds, err := a.db.SyncLegacyRoleRequests(ctx, orgId, roleType, status)
+	if err != nil {
+		a.logger.Logf("could not sync legacy %s requests for organization %d: %s", roleType, orgId, err)
+	}
+	if a.notifications == nil {
+		return 0
+	}
+	outcome := fmt.Sprintf("%s for the organization %s", strings.ToUpper(status[:1])+status[1:], where)
+	closed := 0
+	for _, userId := range userIds {
+		key := fmt.Sprintf("role:%s:%s", roleType, userId)
+		live, err := a.notifications.Live(ctx, key)
+		if err != nil || live == nil {
+			continue
+		}
+		if err := a.notifications.Resolve(ctx, key, outcome); err != nil {
+			a.logger.Logf("could not retire %s: %s", key, err)
+			continue
+		}
+		closed++
+	}
+	return closed
+}
+
+// reconcileOrgRoleRequestAlerts closes per-user affiliate, proposer,
+// supervisor and issuer alerts whose organization already has a decision on
+// that role, and syncs the per-user row to match. Runs once at boot; an
+// alert for a user with no organization, or whose organization is still
+// pending, is left alone.
+func (a *AppService) reconcileOrgRoleRequestAlerts(ctx context.Context) {
+	if a.notifications == nil || a.db == nil {
+		return
+	}
+	for _, role := range []string{"affiliate", "proposer", "supervisor", "issuer"} {
+		prefix := "role:" + role + ":"
+		keys, err := a.notifications.LiveKeys(ctx, prefix)
+		if err != nil {
+			a.logger.Logf("%s alert cleanup: could not list live alerts: %s", role, err)
+			continue
+		}
+		closed, kept := 0, 0
+		settled := map[int64]bool{}
+		for _, key := range keys {
+			userId := strings.TrimPrefix(key, prefix)
+			orgId, status, found, err := a.db.OrganizationRoleDecisionForUser(ctx, userId, role)
+			if err != nil {
+				a.logger.Logf("%s alert cleanup: could not load %s: %s", role, userId, err)
+				continue
+			}
+			if !found || (status != "approved" && status != "rejected") {
+				kept++
+				continue
+			}
+			if settled[orgId] {
+				continue
+			}
+			settled[orgId] = true
+			closed += a.settleLegacyRoleRequests(ctx, orgId, role, status, "earlier")
+		}
+		a.logger.Logf("%s alert cleanup: %d live %s request alerts, closed %d, kept %d with no decision yet", role, len(keys), role, closed, kept)
+	}
+}
+
+// StartRoleAlertCleanup runs the one-off cleanups in the background, so a
 // slow database never holds up the server starting.
-func StartImproverAlertCleanup(ctx context.Context, a *AppService) {
+func StartRoleAlertCleanup(ctx context.Context, a *AppService) {
 	if a == nil {
 		return
 	}
-	go a.reconcileImproverRequestAlerts(ctx)
+	go func() {
+		a.reconcileImproverRequestAlerts(ctx)
+		a.reconcileOrgRoleRequestAlerts(ctx)
+	}()
 }
