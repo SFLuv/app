@@ -11,6 +11,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/mark3labs/mcp-go v0.48.0
 	golang.org/x/crypto v0.52.0
+	golang.org/x/image v0.36.0
 	golang.org/x/net v0.54.0
 	golang.org/x/sync v0.20.0
 )
