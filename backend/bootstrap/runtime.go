@@ -554,6 +554,10 @@ func NewServerHandler(ctx context.Context, pools *DBPools, appLogger *logger.Log
 
 		notificationSvc.LogConfig(jobsCtx, appLogger)
 		notificationSvc.StartHousekeeping(jobsCtx)
+		// One-off: close improver "waiting on a decision" alerts left behind
+		// by auto-approved sign-ups. Idempotent, so running on every boot is
+		// harmless once the backlog is gone.
+		handlers.StartImproverAlertCleanup(jobsCtx, a)
 		uptimeSvc.Start(jobsCtx)
 	})
 
