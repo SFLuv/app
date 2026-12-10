@@ -152,6 +152,7 @@ func (a *reportCore) reportCatalog(ctx context.Context, _ mcp.CallToolRequest) (
 			{"name": "workflow_report", "use": "workflow list with title/recurrence/counts/bounties; searchable by title/description"},
 			{"name": "workflow_detail", "use": "one workflow's steps + reported submission data (responses, step-not-possible, photo metadata)"},
 			{"name": "events_report", "use": "redemption/faucet events with creator + per-event code counts and $SFLUV redemption amounts"},
+			{"name": "event_signups_report", "use": "who signed up for volunteer events through our own form: name, email, event, sign-up time, confirmed/cancelled; filter by event or time window"},
 			{"name": "affiliate_report", "use": "affiliate organizations, status, allocations, balances, owner contact"},
 			{"name": "organizations_report", "use": "orgs with members, role approvals (affiliate/proposer/supervisor/issuer), allocations, issuer scopes"},
 			{"name": "improvers_report", "use": "improver volunteers with status, contact, rewards account, and credentials held"},
@@ -165,6 +166,8 @@ func (a *reportCore) reportCatalog(ctx context.Context, _ mcp.CallToolRequest) (
 			{"name": "sentry_issues", "use": "mobile app error reports grouped into issues; filter by environment, app version, status, search"},
 			{"name": "sentry_issue", "use": "one issue's latest occurrence: stack trace, the steps and backend requests before it, tags"},
 			{"name": "sentry_events", "use": "recent occurrences of one issue: when, which user, release, request_id"},
+			{"name": "group_chat_messages", "use": "read in-app chats: the configured group chats (e.g. SFLuv Dev) and chats you are a member of; never other people's DMs. Attachments listed by id, position, kind, file name"},
+			{"name": "chat_attachment", "use": "see a chat message's images (e.g. bug-report screenshots), downscaled JPEG; same chats as group_chat_messages. Files described only"},
 		},
 		"amount_units": "Amounts are $SFLUV, never wei. Fields ending in _sfluv are already whole $SFLUV (app-DB values: event amounts, workflow bounties/costs, allocations). Fields ending in _sfluv_base are on-chain base units — divide by 1,000,000 (6 decimals): transaction amounts, wallet balances, financial_summary.transfers totals.",
 	}, nil

@@ -554,6 +554,11 @@ func NewServerHandler(ctx context.Context, pools *DBPools, appLogger *logger.Log
 
 		notificationSvc.LogConfig(jobsCtx, appLogger)
 		notificationSvc.StartHousekeeping(jobsCtx)
+		// Close "waiting on a decision" alerts that nothing will ever decide:
+		// improvers approved on sign-up, and per-user role requests whose
+		// organization was already decided. Idempotent, so running on every
+		// boot is harmless once the backlog is gone.
+		handlers.StartRoleAlertCleanup(jobsCtx, a)
 		uptimeSvc.Start(jobsCtx)
 	})
 

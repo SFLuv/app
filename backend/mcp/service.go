@@ -56,9 +56,11 @@ func New(appDB, botDB, ponderDB *pgxpool.Pool, app *handlers.AppService, chainID
 func (s *Service) RegisterRoutes(r chi.Router) {
 	mcpServer := s.core.newServer()
 	s.core.registerExtraTools(mcpServer)
+	s.core.registerEventSignupTools(mcpServer)
 	s.core.registerAdminDataTools(mcpServer)
 	s.core.registerSentryTools(mcpServer)
 	s.core.registerGroupChatTools(mcpServer)
+	s.core.registerChatAttachmentTools(mcpServer)
 	streamable := server.NewStreamableHTTPServer(mcpServer,
 		server.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context { return adminHTTPContext(ctx, r) }),
 	)

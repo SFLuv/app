@@ -20,10 +20,15 @@ interface DraftQuestion {
   prompt: string
   /** A multiple-choice question's answers, one field each. */
   options: string[]
+  /** A rating question's top score; the scale runs 1 to this. */
+  scaleMax: number
   required: boolean
 }
 
-const DEFAULT_BONUS = 5
+const DEFAULT_BONUS = 3
+const DEFAULT_SCALE_MAX = 5
+// The backend accepts 2 to 10 (SurveyRatingMinMax / SurveyRatingMaxMax).
+const SCALE_CHOICES = [2, 3, 4, 5, 6, 7, 8, 9, 10]
 const MAX_QUESTIONS = 12
 
 let draftCounter = 0
@@ -35,19 +40,20 @@ const toDraft = (q: EventSurveyQuestion): DraftQuestion => ({
   kind: q.kind,
   prompt: q.prompt,
   options: q.options && q.options.length > 0 ? [...q.options] : [],
+  scaleMax: q.scale_max || DEFAULT_SCALE_MAX,
   required: q.required,
 })
 
 /** A starting point for the common case: feedback on a volunteer shift. */
 export const volunteerFeedbackTemplate = (): DraftQuestion[] => [
-  { key: newKey(), id: "", kind: "rating", prompt: "How was your experience volunteering today?", options: [], required: true },
-  { key: newKey(), id: "", kind: "choice", prompt: "Would you volunteer with us again?", options: ["Yes", "Maybe", "No"], required: true },
-  { key: newKey(), id: "", kind: "text", prompt: "What could we do better?", options: [], required: false },
-  { key: newKey(), id: "", kind: "text", prompt: "Anything else you'd like to share?", options: [], required: false },
+  { key: newKey(), id: "", kind: "rating", prompt: "How was your experience volunteering today?", options: [], scaleMax: DEFAULT_SCALE_MAX, required: true },
+  { key: newKey(), id: "", kind: "choice", prompt: "Would you volunteer with us again?", options: ["Yes", "Maybe", "No"], scaleMax: DEFAULT_SCALE_MAX, required: true },
+  { key: newKey(), id: "", kind: "text", prompt: "What could we do better?", options: [], scaleMax: DEFAULT_SCALE_MAX, required: false },
+  { key: newKey(), id: "", kind: "text", prompt: "Anything else you'd like to share?", options: [], scaleMax: DEFAULT_SCALE_MAX, required: false },
 ]
 
 const kindLabel: Record<SurveyQuestionKind, string> = {
-  rating: "Rating 1–5",
+  rating: "Rating",
   choice: "Multiple choice",
   text: "Short answer",
 }
@@ -137,6 +143,7 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
             prompt: q.prompt,
             required: q.required,
             options: q.kind === "choice" ? q.options.map((o) => o.trim()).filter(Boolean) : undefined,
+            scale_max: q.kind === "rating" ? q.scaleMax : undefined,
           })),
         }),
       })
@@ -227,6 +234,20 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
                       ))}
                     </SelectContent>
                   </Select>
+                  {q.kind === "rating" && (
+                    <Select value={String(q.scaleMax)} onValueChange={(value) => update(q.key, { scaleMax: Number(value) })}>
+                      <SelectTrigger className="h-9 w-28 text-sm" aria-label="Rating scale">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SCALE_CHOICES.map((n) => (
+                          <SelectItem key={n} value={String(n)}>
+                            1 to {n}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                   <label className="ml-auto flex items-center gap-1 text-xs">
                     <input type="checkbox" checked={q.required} onChange={(e) => update(q.key, { required: e.target.checked })} />
                     Required
@@ -251,7 +272,7 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setQuestions((qs) => [...qs, { key: newKey(), id: "", kind: "rating", prompt: "", options: [], required: false }])}
+                onClick={() => setQuestions((qs) => [...qs, { key: newKey(), id: "", kind: "rating", prompt: "", options: [], scaleMax: DEFAULT_SCALE_MAX, required: false }])}
               >
                 <Plus className="mr-2 h-3.5 w-3.5" />
                 Add question

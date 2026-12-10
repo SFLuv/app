@@ -212,9 +212,13 @@ func (s *BotService) prepareWaiverSignatures(
 			message = "Please sign the event's waivers before signing up."
 		}
 		// A client from before waivers sends none at all. Tell the person how
-		// to get past it rather than show a form they cannot see.
+		// to get past it rather than show a form they cannot see. Usually the
+		// newer app is already downloaded as an over-the-air update and only
+		// needs a fresh launch; the App Store has nothing new to offer, so
+		// "update the app" alone sent people looking in the wrong place
+		// (Dec 6: two iPhones retried 13 times before reopening the app).
 		if oldClient {
-			message = "This event needs a waiver signed before you can sign up. Update the SFLuv app to sign it there, or sign up at sfluv.org."
+			message = "This event has a waiver to sign first. Close the SFLuv app completely and open it again to load the waiver, then sign up. If you still don't see it, update SFLuv from the App Store or Google Play, or sign up at sfluv.org."
 		}
 		return nil, &waiverProblem{http.StatusBadRequest, "waivers_required", message, missing}
 	}
