@@ -99,6 +99,10 @@ const (
 	CapAdminOrgMembers     = "admin.orgs.members"
 	CapAdminProtocolView   = "admin.protocol.view"
 	CapAdminProtocolRotate = "admin.protocol.rotate"
+	// The photo gallery: every photo the platform holds, from every feature,
+	// except what people send each other in chat. Not tied to workflows, so it
+	// is its own grant rather than part of the supervisor's.
+	CapAdminPhotoGallery = "admin.photos.view"
 )
 
 // CRM (SFLuv only). Records in the CRM are personal to whoever created them;
@@ -212,6 +216,7 @@ func AdministrativeCapabilityGroup() CapabilityGroup {
 			{Key: CapAdminOrgMembers, Label: "Manage other organizations' members", Hint: "Invite, remove and re-role members of any partner organization, which that organization's own admins would otherwise be the only ones able to do."},
 			{Key: CapAdminProtocolView, Label: "View protocol wallets", Hint: "The Safes that pay rewards and grant redeemer access, and the signing key behind each.", Read: true},
 			{Key: CapAdminProtocolRotate, Label: "Rotate protocol signing keys", Hint: "Mint a new key for a protocol Safe and remove the old one. The Safe's address never changes."},
+			{Key: CapAdminPhotoGallery, Label: "View the photo gallery", Hint: "Every photo on the platform in one place: workflow, event, merchant and Bulletin photos, uploaded logos and app renderings. Photos sent in chat are never included.", Read: true},
 		},
 	}
 }

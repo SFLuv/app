@@ -11,6 +11,7 @@ import {
   Flag,
   Forward,
   Inbox as InboxIcon,
+  Link2,
   Loader2,
   Mail,
   Maximize2,
@@ -800,8 +801,14 @@ function ThreadRecords({ detail }: { detail: CrmMailThreadDetail }) {
           exclude={detail.linked}
           onPick={(r) => void run(accountId, threadId, [r])}
           trigger={
-            <button type="button" className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline disabled:opacity-50" disabled={busy}>
-              <Plus className="h-3 w-3" /> Link to…
+            <button
+              type="button"
+              aria-label="Link to a record"
+              title="Link to a record"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-dashed text-primary hover:bg-muted disabled:opacity-50"
+              disabled={busy}
+            >
+              <Link2 className="h-3 w-3" />
             </button>
           }
         />

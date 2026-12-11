@@ -812,7 +812,7 @@ func (a *AppService) GetCRMTimeline(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-// LogCRMActivity logs a note, call, meeting or task on a record (and any
+// LogCRMActivity logs a note, meeting or task on a record (and any
 // others named).
 func (a *AppService) LogCRMActivity(w http.ResponseWriter, r *http.Request) {
 	access, v, ok := crmCtx(w, r)
@@ -828,10 +828,14 @@ func (a *AppService) LogCRMActivity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such record", http.StatusNotFound)
 		return
 	}
-	var in db.CRMActivityInput
-	if !crmDecode(w, r, 256<<10, &in) {
+	var req struct {
+		db.CRMActivityInput
+		Calendar *crmCalendarRequest `json:"calendar"`
+	}
+	if !crmDecode(w, r, 256<<10, &req) {
 		return
 	}
+	in := req.CRMActivityInput
 	records := []structs.CRMRecordRef{{Kind: kind, Id: id}}
 	for _, ref := range in.Records {
 		if ref.Kind != kind || ref.Id != id {
@@ -850,7 +854,11 @@ func (a *AppService) LogCRMActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.crmActivityNotify(ctx, access, write, in.Kind)
-	writeJSON(w, http.StatusCreated, map[string]int64{"id": write.Id})
+	out := map[string]any{"id": write.Id}
+	if cal := a.crmCalendarAfterCreate(ctx, access, write.Id, req.Calendar); cal != nil {
+		out["calendar"] = cal
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (a *AppService) crmActivityNotify(ctx context.Context, access *CRMAccess, write *db.CRMActivityWrite, kind string) {
@@ -889,10 +897,14 @@ func (a *AppService) UpdateCRMActivity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such activity", http.StatusNotFound)
 		return
 	}
-	var in db.CRMActivityInput
-	if !crmDecode(w, r, 256<<10, &in) {
+	var req struct {
+		db.CRMActivityInput
+		Calendar *crmCalendarRequest `json:"calendar"`
+	}
+	if !crmDecode(w, r, 256<<10, &req) {
 		return
 	}
+	in := req.CRMActivityInput
 	ctx := r.Context()
 	if in.AssigneeId != nil && *in.AssigneeId != "" && *in.AssigneeId != access.UserId && !a.isCRMUser(ctx, *in.AssigneeId) {
 		a.crmFail(w, &db.CRMValidationError{Field: "assignee_id", Message: "that person can't open the CRM"})
@@ -904,12 +916,13 @@ func (a *AppService) UpdateCRMActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.crmActivityNotify(ctx, access, write, "")
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]any{"calendar": a.crmCalendarAfterUpdate(ctx, access, id, in, req.Calendar)})
 }
 
-// DeleteCRMActivity removes an activity.
+// DeleteCRMActivity removes an activity. A meeting on the caller's own
+// calendar has its event cancelled too.
 func (a *AppService) DeleteCRMActivity(w http.ResponseWriter, r *http.Request) {
-	_, v, ok := crmCtx(w, r)
+	access, v, ok := crmCtx(w, r)
 	if !ok {
 		return
 	}
@@ -918,11 +931,13 @@ func (a *AppService) DeleteCRMActivity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such activity", http.StatusNotFound)
 		return
 	}
-	if err := a.db.CRMDeleteActivity(r.Context(), v, id); err != nil {
+	ctx := r.Context()
+	act, _ := a.db.CRMActivityForCalendar(ctx, access.OrganizationId, id)
+	if err := a.db.CRMDeleteActivity(ctx, v, id); err != nil {
 		a.crmFail(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]any{"calendar": a.crmCalendarAfterDelete(ctx, access, act)})
 }
 
 // ListCRMTasks is the tasks list.

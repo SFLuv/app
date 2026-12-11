@@ -33,13 +33,13 @@ import {
   type MailAddress,
 } from "@/components/crm/inbox-shared"
 import { KindIcon, crmErrorMessage } from "@/components/crm/parts"
-import { RecordPicker, useDebounced } from "@/components/crm/record-picker"
+import { AddressChip, PeopleOptionList, usePeopleOptions, type PersonOption } from "@/components/crm/people-field"
+import { RecordPicker } from "@/components/crm/record-picker"
 import { useToast } from "@/hooks/use-toast"
 import {
   LEVEL,
   formatMoney,
   useCrmMeta,
-  useCrmSearch,
   useCrmWrite,
   type CrmPerson,
   type CrmRecord,
@@ -906,7 +906,10 @@ function RecordChip({ record, onRemove }: { record: CrmRecordRef; onRemove?: () 
 
 /**
  * Recipients as chips: type an address and press Enter or a comma, paste a
- * list, or pick one of the CRM's contacts as you type.
+ * list, or pick someone as you type: the CRM's contacts and team, Google
+ * contacts, the directory and people emailed before. A whole address is
+ * looked up, so its owner's name fills in and a domain that takes no mail is
+ * flagged.
  */
 function AddressField({
   label,
@@ -929,14 +932,8 @@ function AddressField({
   const [focused, setFocused] = useState(false)
   const [highlight, setHighlight] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
-  const query = useDebounced(text.trim(), 200)
-  const search = useCrmSearch(query, ["contact"], focused && query.length >= 2)
-
-  const taken = new Set(value.map((a) => a.email.toLowerCase()))
-  const suggestions =
-    focused && text.trim().length >= 2
-      ? (search.data?.items ?? []).filter((r) => r.subtitle && isEmail(r.subtitle) && !taken.has(r.subtitle.toLowerCase())).slice(0, 6)
-      : []
+  const taken = useMemo(() => new Set(value.map((a) => a.email.toLowerCase())), [value])
+  const { options: suggestions, loading, googleMissing } = usePeopleOptions(text, focused, taken)
   const active = Math.min(highlight, Math.max(suggestions.length - 1, 0))
 
   const add = (items: MailAddress[]) => {
@@ -960,7 +957,7 @@ function AddressField({
     add(parsed)
   }
 
-  const pick = (r: CrmRecordRef) => add([{ name: r.title === r.subtitle ? "" : r.title, email: r.subtitle ?? "" }])
+  const pick = (o: PersonOption) => add([{ name: o.name, email: o.email }])
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" && suggestions.length > 0) {
@@ -1003,31 +1000,16 @@ function AddressField({
       >
         <span className="w-7 shrink-0 pt-1 text-sm text-muted-foreground">{label}</span>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-          {value.map((a) => {
-            const ok = isEmail(a.email)
-            return (
-              <span
-                key={a.email.toLowerCase()}
-                title={a.name ? `${a.name} <${a.email}>` : a.email}
-                className={cn(badgeVariants({ variant: ok ? "secondary" : "destructive" }), "max-w-full gap-1 font-normal")}
-              >
-                <span className="truncate">{a.name || a.email}</span>
-                {!disabled && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${a.email}`}
-                    className="-mr-0.5 rounded-full opacity-70 hover:opacity-100"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onChange(value.filter((v) => v !== a))
-                    }}
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-              </span>
-            )
-          })}
+          {value.map((a) => (
+            <AddressChip
+              key={a.email.toLowerCase()}
+              email={a.email}
+              name={a.name}
+              disabled={disabled}
+              onRemove={() => onChange(value.filter((v) => v !== a))}
+              onNamed={(name) => onChange(value.map((v) => (v.email === a.email && !v.name ? { ...v, name } : v)))}
+            />
+          ))}
           <input
             ref={inputRef}
             value={text}
@@ -1052,26 +1034,15 @@ function AddressField({
         </div>
         {trailing}
       </div>
-      {suggestions.length > 0 && (
-        <ul role="listbox" aria-label="Contacts" className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-lg border bg-popover p-1 shadow-md">
-          {suggestions.map((r, i) => (
-            <li key={`${r.kind}:${r.id}`} role="option" aria-selected={i === active}>
-              <button
-                type="button"
-                // Keeps focus in the input, so its blur doesn't commit the half-typed text first.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => pick(r)}
-                className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === active ? "bg-muted" : "hover:bg-muted")}
-              >
-                <KindIcon kind="contact" className="shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{r.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{r.subtitle}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+      {focused && (
+        <PeopleOptionList
+          options={suggestions}
+          active={active}
+          loading={loading && text.trim().length > 0}
+          googleMissing={googleMissing}
+          onPick={pick}
+          label="People"
+        />
       )}
     </div>
   )
@@ -1080,7 +1051,7 @@ function AddressField({
 // ── On a record page ─────────────────────────────────────────────────────────
 
 /** Who on this record mail can go to: a contact's addresses, an organization's and its people's, a deal's people. */
-function recordAddresses(record: CrmRecordDetail): MailAddress[] {
+export function recordAddresses(record: CrmRecordDetail): MailAddress[] {
   const out: MailAddress[] = []
   const add = (name: string, email: string | undefined) => {
     const clean = email?.trim()

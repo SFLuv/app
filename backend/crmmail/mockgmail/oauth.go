@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/SFLuv/app/backend/crmmail"
 )
 
 // Google sign-in: the consent page, the token endpoint (codes with PKCE, and
@@ -34,16 +36,20 @@ type authRequest struct {
 	Challenge   string
 	Scope       string
 	LoginHint   string
+	// IncludeGranted adds what earlier sign-ins granted, as Google does
+	// with include_granted_scopes=true.
+	IncludeGranted bool
 }
 
 func (s *Server) checkAuth(v url.Values) (authRequest, string) {
 	req := authRequest{
-		ClientID:    v.Get("client_id"),
-		RedirectURI: v.Get("redirect_uri"),
-		State:       v.Get("state"),
-		Challenge:   v.Get("code_challenge"),
-		Scope:       v.Get("scope"),
-		LoginHint:   v.Get("login_hint"),
+		ClientID:       v.Get("client_id"),
+		RedirectURI:    v.Get("redirect_uri"),
+		State:          v.Get("state"),
+		Challenge:      v.Get("code_challenge"),
+		Scope:          v.Get("scope"),
+		LoginHint:      v.Get("login_hint"),
+		IncludeGranted: v.Get("include_granted_scopes") == "true",
 	}
 	if subtle.ConstantTimeCompare([]byte(req.ClientID), []byte(s.opts.ClientID)) != 1 {
 		return req, "Error 401: invalid_client. The OAuth client was not found."
@@ -83,14 +89,30 @@ func hasScope(scopes, want string) bool {
 }
 
 type signInView struct {
-	Action     string
-	Req        authRequest
-	AppHost    string
-	Domain     string
-	Mailboxes  []string
-	Picks      []string
-	WantsGmail bool
-	Error      string
+	Action    string
+	Req       authRequest
+	AppHost   string
+	Domain    string
+	Mailboxes []string
+	Picks     []string
+	Services  []scopeChoice
+	Error     string
+}
+
+// scopeChoice is one service the sign-in asks for, which the person can
+// untick, as Google's own consent screen lets them.
+type scopeChoice struct {
+	Scope, Label string
+}
+
+// knownScopes are the services the mock can grant, in the order Google
+// lists them.
+var knownScopes = []scopeChoice{
+	{gmailScope, "Gmail: read, send and organize your mail"},
+	{crmmail.ScopeCalendar, "Google Calendar: create and change events on your calendars"},
+	{crmmail.ScopeContacts, "Google Contacts: see your contacts and add new ones"},
+	{crmmail.ScopeOtherContacts, "Other contacts: see the people you've emailed"},
+	{crmmail.ScopeDirectory, "Directory: see the people in your organization"},
 }
 
 func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
@@ -121,14 +143,18 @@ func (s *Server) renderSignIn(w http.ResponseWriter, req authRequest, problem st
 		host = u.Host
 	}
 	view := signInView{
-		Action:     s.prefix + "/o/oauth2/v2/auth/approve",
-		Req:        req,
-		AppHost:    host,
-		Domain:     s.opts.Domain,
-		Mailboxes:  mailboxes,
-		Picks:      picks,
-		WantsGmail: hasScope(req.Scope, gmailScope),
-		Error:      problem,
+		Action:    s.prefix + "/o/oauth2/v2/auth/approve",
+		Req:       req,
+		AppHost:   host,
+		Domain:    s.opts.Domain,
+		Mailboxes: mailboxes,
+		Picks:     picks,
+		Error:     problem,
+	}
+	for _, k := range knownScopes {
+		if hasScope(req.Scope, k.Scope) {
+			view.Services = append(view.Services, k)
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -170,13 +196,28 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		s.renderSignIn(w, req, "Enter a full email address, like someone@example.com.")
 		return
 	}
-	scope := "openid email"
-	if hasScope(req.Scope, gmailScope) && f.Get("gmail") != "" {
-		scope += " " + gmailScope
+	scopes := []string{"openid", "email"}
+	allowed := f["allow"]
+	for _, k := range knownScopes {
+		if hasScope(req.Scope, k.Scope) && contains(allowed, k.Scope) {
+			scopes = append(scopes, k.Scope)
+		}
 	}
 	now := time.Now()
 	code := "4/0mock-" + randToken(32)
 	s.mu.Lock()
+	if req.IncludeGranted {
+		for _, g := range s.st.Grants {
+			if g.Email == email && g.ClientID == req.ClientID && !g.Revoked {
+				for _, sc := range strings.Fields(g.Scope) {
+					if !contains(scopes, sc) {
+						scopes = append(scopes, sc)
+					}
+				}
+			}
+		}
+	}
+	scope := strings.Join(scopes, " ")
 	s.ensureMailbox(email, now)
 	for c, ac := range s.codes {
 		if now.After(ac.expires) {
@@ -457,6 +498,7 @@ var signInPage = template.Must(template.Must(pageTemplates.Clone()).New("signin"
 <input type="hidden" name="code_challenge_method" value="S256">
 <input type="hidden" name="response_type" value="code">
 <input type="hidden" name="scope" value="{{.Req.Scope}}">
+{{if .Req.IncludeGranted}}<input type="hidden" name="include_granted_scopes" value="true">{{end}}
 {{if .Mailboxes}}<h2>Choose an account</h2>
 {{range .Mailboxes}}<button type="submit" name="pick" value="{{.}}" class="account">{{.}}</button>
 {{end}}<h2>Or use another account</h2>{{else}}<h2>Sign in</h2>{{end}}
@@ -465,8 +507,9 @@ var signInPage = template.Must(template.Must(pageTemplates.Clone()).New("signin"
 {{if .Picks}}<p class="hint">Quick picks:
 {{range .Picks}}<button type="submit" name="pick" value="{{.}}" class="chip">{{.}}</button>
 {{end}}</p>{{end}}
-{{if .WantsGmail}}<label class="check"><input type="checkbox" name="gmail" value="1" checked> Allow Gmail access (read, send and organize mail)</label>
-<p class="hint">Unchecked, the grant covers only who you are, which the CRM refuses.</p>{{end}}
+{{if .Services}}<h2>Allow access to</h2>
+{{range .Services}}<label><input type="checkbox" name="allow" value="{{.Scope}}" checked> {{.Label}}</label>
+{{end}}<p class="hint">Untick any to try a partial grant. Without Gmail the CRM refuses the connection; without the others it works and asks for them again.</p>{{end}}
 <div class="actions">
 <button type="submit" name="cancel" value="1" formnovalidate>Cancel</button>
 <button type="submit" name="pick" value="" class="primary">Continue</button>

@@ -3019,6 +3019,13 @@ var schemaMigrations = []SchemaMigration{
 			return migrateSurveyLibrary(ctx, pools)
 		},
 	},
+	{
+		Version:     "1.99",
+		Description: "crm: Google Calendar and Contacts on the Gmail connection; calls and meetings combined, with guests and calendar events; contacts sync",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateCRMCalendarContacts(ctx, pools)
+		},
+	},
 }
 
 // migrateW9TINMismatchCount adds the count of failed TIN matches per filing.

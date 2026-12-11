@@ -54,6 +54,12 @@ They're stored in `organization_member_permissions` under `role_type = 'crm'` an
 - **Timeline.** Logged activities (`crm_activities`, which can sit on several records), system events
   (`crm_events`) and linked email threads. Mentions are `@[Name](user:id)` tokens; mentioned people and task assignees
   get in-app notifications. A task can only go to someone who can see its record.
+- **A record's page.** Its emails, meetings, tasks and notes each have their own tab next to the timeline, with an
+  overview first (`GET /crm/records/{kind}/{id}/summary`, `…/activities?kind=`, `…/mail`). New ones are added from the
+  "+" in the CRM's top bar, each in a dialog.
+- **Meetings.** Calls and meetings are one kind, `meeting`; migration 1.99 turned every call into a meeting, and a
+  call's direction, outcome and length still show on it. A meeting has guests (`attendees`: teammates, CRM contacts or
+  any address), an agenda that guests see in the invitation, and notes (`body`) that stay in the CRM.
 
 ## Warp
 
@@ -68,11 +74,48 @@ in `X-CRM-Warp`, and `RequireCRM` swaps in the person's own access and permissio
   notification.
 - **Who can warp into whom.** Only the superadmin (or a platform admin) can warp into another CRM admin.
 
-## Gmail
+## Google: Gmail, Calendar and Contacts
 
 - **Connecting.** Each person connects their own Workspace accounts (`crm_mail_accounts`). The tokens are sealed with
   `CONNECTORS_ENCRYPTION_KEY` (`crmmail.Seal`, AES-256-GCM, bound to their row and column). Sign-in uses PKCE and is
   limited to `CRM_MAIL_DOMAIN`, both by the Internal consent screen and by a check on the identity Google returns.
+- **One sign-in for everything.** It asks for `gmail.modify`, `calendar.events`, `contacts`,
+  `contacts.other.readonly` and `directory.readonly` (`crmmail.Scopes`), with `include_granted_scopes`. What a
+  connection was given is kept in its `scopes` and reported as `services`. Gmail is required; the rest each switch on
+  what needs them, and a call that needs a scope the connection lacks says to connect again.
+- **Connecting again replaces the sign-in.** Signing in again with the same account overwrites the stored tokens. That
+  is how a connection made for Gmail alone gains Calendar and Contacts: Settings → Google accounts shows what each
+  connection has, with a button to add the rest.
+- **Calendar.** A meeting can go on the person's own primary calendar (`crmmail.InsertEvent`). Google sends the
+  invitations when asked (`sendUpdates=all`) and can add a Meet link. The event carries the activity's id in a private
+  extended property.
+  - **Edits.** Editing the meeting updates the event, but only for the person whose calendar it's on. Anyone else's
+    edit stays in the CRM, and they're told so. An event deleted in Google is put back as a new one.
+  - **Deleting.** Deleting the meeting cancels the event, and Google tells the guests.
+  - **Following the event.** The ten-minute job reads events from yesterday to two months out. It brings back guests'
+    replies, and moves or cancels a meeting that was moved or cancelled in Google Calendar.
+  - **Failures.** A failed sync is kept on the meeting, which offers to try again.
+- **Finding people.** Address fields (mail, meeting guests) and "find someone" on a new contact all search the same
+  sources (`GET /crm/people/suggest`):
+  - CRM contacts and teammates;
+  - the person's Google contacts (`people:searchContacts`);
+  - their organization's directory (`people:searchDirectoryPeople`);
+  - everyone they've emailed (`otherContacts:search`).
+
+  A whole address is looked up (`GET /crm/people/lookup`), the way Gmail does. The lookup finds the owner's name and
+  photo even outside the CRM, and checks the domain's MX records, so an address whose domain takes no mail is flagged.
+  Google's results are cached for five minutes. During a warp, nobody's Google data is searched.
+- **Google Contacts sync.** This is opt-in, per connection, in Settings → Google Contacts.
+  - **Copying in.** It copies the person's saved Google contacts into their own CRM as private records. A contact they
+    can already edit with the same address is linked instead of duplicated.
+  - **Keeping current.** Later changes come in through People API sync tokens on the ten-minute job.
+  - **What gets overwritten.** Names and titles follow Google on contacts that came from Google. Otherwise only blanks
+    are filled, and addresses and numbers are only ever added.
+  - **Deletions and links.** A contact deleted in Google stays in the CRM. Links are in `crm_google_contact_links`.
+  - **Saving to Google.** A CRM contact can be saved the other way, into Google Contacts, from its menu.
+- **Shared threads.** Linking a thread to a record shares it whole, attachments included: anyone who can see the
+  record can download them (`GET /crm/mail/threads/{id}/messages/{message}/attachments/{attachment}`). The server
+  fetches them through the connection that linked the thread.
 - **What's stored.** Mailboxes are read live with the person's own token and never stored. A thread is copied in
   (`crm_mail_threads`, `crm_mail_messages`) only when someone links it to a record. From then on, anyone who can see
   that record can read it.
@@ -116,6 +159,15 @@ the background jobs.
   - download the cast as a CSV for the CRM's import, so suggestions and auto-linking have contacts to match.
 - **State.** The mock's mailboxes and connections persist in `tmp/mock-gmail.json`. The sealing key persists in
   `tmp/connectors.key`.
+- **Calendar and Contacts.** The mock serves the Calendar and People APIs too.
+  - **Sign-in.** Its sign-in page has a box per scope, so a Gmail-only connection, and then reconnecting to add the
+    rest, can be tried. Reconnecting merges with what was given before, as Google does.
+  - **Contacts.** The first six of the cast are a mailbox's saved contacts. The rest of the cast are people it has
+    "emailed", and the domain's mailboxes are its directory.
+  - **Guests.** Invited cast members reply to an invitation after the same delay as mail.
+  - **Events.** Events and Meet links have their own pages under `/dev/gmail/`.
+  - **Controls.** The control panel can add, change and delete a contact, and move or cancel an upcoming event, as if
+    done in Google.
 - **Real Gmail locally.** Use `CRM_MAIL_PROVIDER=google` with an OAuth client whose redirect URI is
   `https://localhost:3000/crm/mail/callback`.
 
@@ -198,16 +250,19 @@ Each call runs as the signed-in person through `handlers.CRMAgent`, re-checks `c
 ## Setting it up
 
 1. Grant CRM permissions in the organization's member settings (house organization).
-2. For Gmail:
-    1. Create a Google Cloud project for the CRM under the sfluv.org Workspace organization and enable the Gmail API.
-       Keep it apart from the project that holds the Google Maps keys: a project has one consent screen, and the Maps
-       keys are public in the web app while this client's secret guards everyone's mailbox.
-    2. Set its OAuth consent screen to Internal.
+2. For Google:
+    1. Create a Google Cloud project for the CRM under the sfluv.org Workspace organization and enable the **Gmail
+       API**, the **Google Calendar API** and the **People API**. Keep it apart from the project that holds the Google
+       Maps keys: a project has one consent screen, and the Maps keys are public in the web app while this client's
+       secret guards everyone's mailbox.
+    2. Set its OAuth consent screen to Internal, and add the scopes in `crmmail.Scopes`: `gmail.modify`,
+       `calendar.events`, `contacts`, `contacts.other.readonly` and `directory.readonly`. Directory search also needs
+       the Workspace's contact sharing on (Admin console → Directory → Directory settings → Sharing settings).
     3. Create a web OAuth client with the redirect URI `${APP_BASE_URL}/crm/mail/callback`. That's a CRM page in the web
        app, which finishes the sign-in with the person's own session. A sign-in started by one person can't connect a
        mailbox to anyone else.
     4. Set `CRM_GOOGLE_CLIENT_ID`, `CRM_GOOGLE_CLIENT_SECRET` and `CONNECTORS_ENCRYPTION_KEY` (`openssl rand -hex 32`).
-3. Migrations 1.90–1.96 create everything; the default pipeline and the self-updating email groups are made on
+3. Migrations 1.90–1.96 and 1.99 create everything; the default pipeline and the self-updating email groups are made on
    first use.
 
 ## Where things are
@@ -218,7 +273,8 @@ Each call runs as the signed-in person through `handlers.CRMAgent`, re-checks `c
 | Records, sharing, timeline | `db/crm_records.go`, `db/crm_sharing.go`, `db/crm_activities.go`, `db/crm_settings.go`, `handlers/crm_records.go` |
 | Warp | `db/crm_warp.go`, `handlers/crm_warp.go` |
 | Gmail | `crmmail/`, `db/crm_mail.go`, `handlers/crm_mail.go`, `handlers/crm_jobs.go` |
-| The mock Gmail (local only) | `crmmail/mockgmail/`, `router/dev_mock_gmail.go` |
+| Calendar, Contacts, finding people, a record's sections | `crmmail/calendar.go`, `crmmail/people.go`, `db/crm_calendar.go`, `db/crm_google_contacts.go`, `handlers/crm_google.go` |
+| The mock Google (local only) | `crmmail/mockgmail/` (`workspace.go` for Calendar and People), `router/dev_mock_gmail.go` |
 | SFLUV items, CSV, merge | `db/crm_links*.go`, `db/crm_data.go`, `handlers/crm_links.go`, `handlers/crm_data.go` |
 | Email groups, mass email | `db/crm_email_groups.go`, `db/crm_mass_email.go`, `handlers/crm_email_groups.go`, `handlers/crm_mass_email.go`, `handlers/crm_mass_email_render.go` |
 | Agents | `handlers/crm_agent.go`, `mcp/crm_tools.go` |

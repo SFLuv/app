@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/mail"
 	"regexp"
 	"slices"
 	"sort"
@@ -14,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The timeline: notes, calls, meetings and tasks people log on records, and
+// The timeline: notes, meetings (calls included) and tasks people log on records, and
 // the events the CRM records itself.
 //
 // An activity can sit on several records (a call with a contact about a deal
@@ -35,7 +36,8 @@ func CRMMentions(body string) []string {
 	return ids
 }
 
-// CRMActivityInput is a note, call, meeting or task as the composer sends it.
+// CRMActivityInput is a note, meeting or task as its form sends it. A "call"
+// is taken as a meeting, as calls and meetings were combined.
 // On an update, nil fields are left as they are.
 type CRMActivityInput struct {
 	Kind            string     `json:"kind"`
@@ -52,6 +54,9 @@ type CRMActivityInput struct {
 	Priority        *string    `json:"priority"`
 	ReminderAt      *time.Time `json:"reminder_at"`
 	Done            *bool      `json:"done"`
+	// A meeting's agenda, which its guests see, and its guests.
+	Agenda    *string                `json:"agenda"`
+	Attendees *[]structs.CRMAttendee `json:"attendees"`
 	// ClearDue and ClearReminder remove a task's due date or reminder, which
 	// a nil can't say (nil means "leave it").
 	ClearDue      bool                   `json:"clear_due"`
@@ -68,6 +73,44 @@ func crmTrim(s *string, field string, max int) (string, error) {
 		return "", crmInvalid(field, "is too long (at most %d characters)", max)
 	}
 	return t, nil
+}
+
+// crmCleanAttendees checks a meeting's guest list: real addresses, each
+// once, at most a hundred.
+func crmCleanAttendees(list []structs.CRMAttendee) ([]structs.CRMAttendee, error) {
+	if len(list) > 100 {
+		return nil, crmInvalid("attendees", "invite at most 100 people")
+	}
+	out := []structs.CRMAttendee{}
+	seen := map[string]bool{}
+	for _, a := range list {
+		email := strings.ToLower(strings.TrimSpace(a.Email))
+		if parsed, err := mail.ParseAddress(email); err != nil || parsed.Address != email || !strings.Contains(email[strings.LastIndex(email, "@")+1:], ".") {
+			return nil, crmInvalid("attendees", "%q isn't an email address", a.Email)
+		}
+		if seen[email] {
+			continue
+		}
+		seen[email] = true
+		name := strings.TrimSpace(a.Name)
+		if len(name) > 200 {
+			name = name[:200]
+		}
+		kind := a.Kind
+		switch kind {
+		case "team", "contact", "guest":
+		default:
+			kind = "guest"
+		}
+		response := a.Response
+		switch response {
+		case "", "needsAction", "accepted", "declined", "tentative":
+		default:
+			response = ""
+		}
+		out = append(out, structs.CRMAttendee{Email: email, Name: name, Kind: kind, UserId: strings.TrimSpace(a.UserId), ContactId: a.ContactId, Response: response})
+	}
+	return out, nil
 }
 
 // CRMActivityWrite says who a new or changed activity should notify.
@@ -95,10 +138,18 @@ func crmCanSee(ctx context.Context, tx pgx.Tx, userId string, kind string, id in
 
 // CRMCreateActivity logs an activity on records the caller holds comment on.
 func (a *AppDB) CRMCreateActivity(ctx context.Context, v CRMViewer, in CRMActivityInput) (*CRMActivityWrite, error) {
+	// Calls and meetings are one thing now: a call is logged as a meeting.
+	if in.Kind == "call" {
+		in.Kind = "meeting"
+		if in.Title == nil || strings.TrimSpace(*in.Title) == "" {
+			call := "Call"
+			in.Title = &call
+		}
+	}
 	switch in.Kind {
-	case "note", "call", "meeting", "task":
+	case "note", "meeting", "task":
 	default:
-		return nil, crmInvalid("kind", "log a note, call, meeting or task")
+		return nil, crmInvalid("kind", "log a note, meeting or task")
 	}
 	if len(in.Records) == 0 || len(in.Records) > 20 {
 		return nil, crmInvalid("records", "log it on at least one record")
@@ -135,6 +186,20 @@ func (a *AppDB) CRMCreateActivity(ctx context.Context, v CRMViewer, in CRMActivi
 	}
 	if in.DurationMinutes != nil && (*in.DurationMinutes < 0 || *in.DurationMinutes > 24*60) {
 		return nil, crmInvalid("duration_minutes", "is out of range")
+	}
+	agenda, err := crmTrim(in.Agenda, "agenda", 8000)
+	if err != nil {
+		return nil, err
+	}
+	attendees := []structs.CRMAttendee{}
+	if in.Attendees != nil && in.Kind == "meeting" {
+		if attendees, err = crmCleanAttendees(*in.Attendees); err != nil {
+			return nil, err
+		}
+	}
+	attendeesJSON, _ := json.Marshal(attendees)
+	if in.EndsAt != nil && in.OccurredAt != nil && in.EndsAt.Before(*in.OccurredAt) {
+		return nil, crmInvalid("ends_at", "ends before it starts")
 	}
 	occurred := time.Now()
 	if in.OccurredAt != nil {
@@ -191,11 +256,13 @@ func (a *AppDB) CRMCreateActivity(ctx context.Context, v CRMViewer, in CRMActivi
 	var id int64
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO crm_activities (organization_id, kind, author_id, acting_as_id, via, title, body, occurred_at,
-			direction, duration_minutes, outcome, ends_at, location, assignee_id, due_at, priority, reminder_at, done_at, mentions)
-		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), $15, $16, $17, $18, $19)
+			direction, duration_minutes, outcome, ends_at, location, assignee_id, due_at, priority, reminder_at, done_at, mentions,
+			agenda, attendees)
+		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), $15, $16, $17, $18, $19, $20, $21::jsonb)
 		RETURNING id;
 	`, v.OrgId, in.Kind, v.actor(), v.actingAs(), v.via(), title, body, occurred,
-		direction, in.DurationMinutes, outcome, in.EndsAt, location, assignee, in.DueAt, priority, in.ReminderAt, doneAt, mentions).Scan(&id); err != nil {
+		direction, in.DurationMinutes, outcome, in.EndsAt, location, assignee, in.DueAt, priority, in.ReminderAt, doneAt, mentions,
+		agenda, string(attendeesJSON)).Scan(&id); err != nil {
 		return nil, fmt.Errorf("error logging CRM activity: %w", err)
 	}
 	for _, r := range refs {
@@ -288,7 +355,8 @@ func (a *AppDB) CRMUpdateActivity(ctx context.Context, v CRMViewer, id int64, in
 	}
 	onlyDone := in.Done != nil && in.Title == nil && in.Body == nil && in.OccurredAt == nil && in.Direction == nil &&
 		in.DurationMinutes == nil && in.Outcome == nil && in.EndsAt == nil && in.Location == nil &&
-		in.AssigneeId == nil && in.DueAt == nil && in.Priority == nil && in.ReminderAt == nil && !in.ClearDue && !in.ClearReminder
+		in.AssigneeId == nil && in.DueAt == nil && in.Priority == nil && in.ReminderAt == nil && !in.ClearDue && !in.ClearReminder &&
+		in.Agenda == nil && in.Attendees == nil
 	if !edit && !(isAssignee && onlyDone) {
 		return nil, ErrCRMForbidden
 	}
@@ -354,6 +422,22 @@ func (a *AppDB) CRMUpdateActivity(ctx context.Context, v CRMViewer, id int64, in
 	}
 	if in.EndsAt != nil {
 		add("ends_at", *in.EndsAt)
+	}
+	if in.Agenda != nil {
+		g, err := crmTrim(in.Agenda, "agenda", 8000)
+		if err != nil {
+			return nil, err
+		}
+		add("agenda", g)
+	}
+	if in.Attendees != nil {
+		list, err := crmCleanAttendees(*in.Attendees)
+		if err != nil {
+			return nil, err
+		}
+		encoded, _ := json.Marshal(list)
+		args = append(args, string(encoded))
+		sets = append(sets, fmt.Sprintf("attendees = $%d::jsonb", len(args)))
 	}
 	if in.Location != nil {
 		l, err := crmTrim(in.Location, "location", 300)
@@ -459,11 +543,14 @@ const crmActivitySelect = `
 		COALESCE((
 			SELECT jsonb_agg(jsonb_build_object('kind', ar.record_kind, 'id', ar.record_id))
 			FROM crm_activity_records ar WHERE ar.activity_id = a.id
-		), '[]'::jsonb)::text
+		), '[]'::jsonb)::text,
+		a.agenda, a.attendees::text, COALESCE(cal.email, ''), COALESCE(cal.user_id, ''), a.calendar_link, a.meet_link,
+		a.calendar_status, a.calendar_error, a.calendar_synced_at
 	FROM crm_activities a
 	LEFT JOIN users au ON au.id = a.author_id
 	LEFT JOIN users aa ON aa.id = a.acting_as_id
-	LEFT JOIN users asg ON asg.id = a.assignee_id`
+	LEFT JOIN users asg ON asg.id = a.assignee_id
+	LEFT JOIN crm_mail_accounts cal ON cal.id = a.calendar_account_id`
 
 func crmPersonOf(id, name, email *string) *structs.CRMPerson {
 	if id == nil {
@@ -475,12 +562,24 @@ func crmPersonOf(id, name, email *string) *structs.CRMPerson {
 func scanCRMActivity(rows pgx.Rows) (*structs.CRMActivity, []structs.CRMRecordRef, error) {
 	var act structs.CRMActivity
 	var auId, auName, auEmail, aaId, aaName, aaEmail, asId, asName, asEmail *string
-	var refsRaw string
+	var refsRaw, attendeesRaw, calEmail, calOwner, calLink, meetLink, calStatus, calError string
+	var calSynced *time.Time
 	if err := rows.Scan(&act.Id, &act.Kind, &act.Via, &act.Title, &act.Body, &act.OccurredAt, &act.Direction,
 		&act.DurationMinutes, &act.Outcome, &act.EndsAt, &act.Location, &act.DueAt, &act.Priority, &act.ReminderAt,
 		&act.DoneAt, &act.CreatedAt, &act.UpdatedAt,
-		&auId, &auName, &auEmail, &aaId, &aaName, &aaEmail, &asId, &asName, &asEmail, &refsRaw); err != nil {
+		&auId, &auName, &auEmail, &aaId, &aaName, &aaEmail, &asId, &asName, &asEmail, &refsRaw,
+		&act.Agenda, &attendeesRaw, &calEmail, &calOwner, &calLink, &meetLink, &calStatus, &calError, &calSynced); err != nil {
 		return nil, nil, err
+	}
+	// A call logged before calls and meetings were combined reads as a meeting.
+	if act.Kind == "call" {
+		act.Kind = "meeting"
+	}
+	_ = json.Unmarshal([]byte(attendeesRaw), &act.Attendees)
+	if calStatus != "" {
+		act.Calendar = &structs.CRMActivityCalendar{AccountEmail: calEmail, EventLink: calLink, MeetLink: meetLink,
+			Status: calStatus, Error: calError, SyncedAt: calSynced}
+		act.CalendarOwner = calOwner
 	}
 	act.Author = crmPersonOf(auId, auName, auEmail)
 	act.ActingAs = crmPersonOf(aaId, aaName, aaEmail)
@@ -554,6 +653,11 @@ func (a *AppDB) crmFinishActivities(ctx context.Context, v CRMViewer, acts []*st
 		}
 		isAuthor := act.Author != nil && (act.Author.Id == v.UserId || act.Author.Id == v.actor())
 		act.CanEdit = (isAuthor && maxLevel >= structs.CRMLevelComment) || maxLevel >= structs.CRMLevelManage
+		if act.Calendar != nil {
+			// During a warp the calendar is never the viewer's: an admin can't
+			// change someone's calendar by working as them.
+			act.Calendar.Mine = act.CalendarOwner != "" && act.CalendarOwner == v.UserId && v.actingAs() == ""
+		}
 	}
 	return nil
 }

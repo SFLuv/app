@@ -39,11 +39,9 @@ func StartCRMJobs(ctx context.Context, a *AppService, appLogger *logger.LogClose
 			case <-minute.C:
 				a.crmSendReminders(ctx)
 			case <-first:
-				a.crmFollowThreads(ctx)
-				a.crmAutoLinkMail(ctx)
+				a.crmGooglePass(ctx)
 			case <-mail.C:
-				a.crmFollowThreads(ctx)
-				a.crmAutoLinkMail(ctx)
+				a.crmGooglePass(ctx)
 			}
 		}
 	}()
@@ -62,6 +60,17 @@ func StartCRMJobs(ctx context.Context, a *AppService, appLogger *logger.LogClose
 			}
 		}
 	}()
+}
+
+// crmGooglePass is the ten-minute pass over everyone's Google connections:
+// replies on linked threads, mail to link automatically, replies to and
+// changes in meetings' calendar events, and Google Contacts for the people
+// who sync them.
+func (a *AppService) crmGooglePass(ctx context.Context) {
+	a.crmFollowThreads(ctx)
+	a.crmAutoLinkMail(ctx)
+	a.crmFollowCalendars(ctx)
+	a.crmSyncAllContacts(ctx)
 }
 
 func (a *AppService) crmSendReminders(ctx context.Context) {

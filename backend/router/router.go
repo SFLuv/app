@@ -427,6 +427,13 @@ func AddBotRoutes(r *chi.Mux, s *handlers.BotService, a *handlers.AppService) {
 	r.Get("/faucet/balance", withAdmin(s.FaucetBalance, a))
 	r.Post("/recovery/balance", s.RecoveryPreview)
 	r.Post("/recovery/claim", withAuth(s.RecoveryClaim))
+
+	// The photo gallery, for the house organization's members granted it and
+	// for platform admins. On the bot service because event cover photos are in
+	// the bot database and everything else in the app database.
+	r.Get("/photo-gallery/access", withCapability(structs.CapAdminPhotoGallery, s.GetPhotoGalleryAccess, a))
+	r.Get("/photo-gallery/photos", withCapability(structs.CapAdminPhotoGallery, s.GetPhotoGallery, a))
+	r.Get("/photo-gallery/photos/{store}/{id}", withCapability(structs.CapAdminPhotoGallery, s.GetPhotoGalleryImage, a))
 }
 
 func AddUserRoutes(r *chi.Mux, s *handlers.AppService) {
