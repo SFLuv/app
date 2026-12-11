@@ -258,6 +258,101 @@ func (a *AppService) AdminApproveVolunteerEvent(w http.ResponseWriter, r *http.R
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// AdminReopenVolunteerEvent undoes a rejection: the event goes back to pending
+// and its request alert is raised again, so it waits in the queue like any new
+// request. Meant for misclicks (Dec 2026: an affiliate's wanted shift was
+// rejected alongside its duplicate, and the only way back was asking the
+// affiliate to propose it again).
+//
+// The organizer is emailed that the event is back under review, since they
+// already had the "not approved" email. The admin panel's "reopen and approve"
+// sends {"notify": false} and then approves, so the organizer gets only the
+// approval email rather than two in a row.
+func (a *AppService) AdminReopenVolunteerEvent(w http.ResponseWriter, r *http.Request) {
+	if a.bot == nil || a.bot.db == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+
+	eventId := strings.TrimSpace(r.PathValue("id"))
+	if eventId == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	defer r.Body.Close()
+	body, _ := io.ReadAll(r.Body)
+	req := struct {
+		Notify *bool `json:"notify"`
+	}{}
+	if len(body) > 0 {
+		_ = json.Unmarshal(body, &req)
+	}
+	notify := req.Notify == nil || *req.Notify
+
+	if err := a.bot.db.ReopenVolunteerEvent(r.Context(), eventId); err != nil {
+		if err == db.ErrEventNotFound {
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte("only a rejected event can be reopened"))
+			return
+		}
+		a.logger.Logf("error reopening volunteer event %s: %s", eventId, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+
+	row, err := a.bot.db.GetVolunteerEventForManagement(r.Context(), eventId)
+	if err != nil || row == nil {
+		a.logger.Logf("error loading reopened event %s: %v", eventId, err)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	orgName := "SFLuv"
+	if row.OrganizationId != nil {
+		if org, err := a.db.GetOrganizationById(r.Context(), *row.OrganizationId); err == nil && org != nil {
+			orgName = org.Name
+		}
+	}
+	a.notifyVolunteerEventRequest(r.Context(), eventId, orgName, row.Title, a.volunteerEventCost(r.Context(), row), false)
+
+	if notify {
+		go a.sendVolunteerEventReopenedEmail(row.Owner, row.Title)
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// sendVolunteerEventReopenedEmail tells the organizer a rejected event is back
+// under review.
+func (a *AppService) sendVolunteerEventReopenedEmail(ownerId string, title string) {
+	sender := utils.NewEmailSender()
+	if sender == nil {
+		return
+	}
+
+	ctx, cancel := workflowMaintenanceContext()
+	defer cancel()
+
+	user, err := a.db.GetUserById(ctx, ownerId)
+	if err != nil || user == nil || user.Email == nil || strings.TrimSpace(*user.Email) == "" {
+		return
+	}
+
+	subject := "Volunteer event back under review"
+	heading := "Your volunteer event is back under review"
+	body := fmt.Sprintf(`
+<p style="font-size:14px; color:#111827;">
+  <strong>%s</strong> was marked as not approved by mistake. It is back in the review queue, and you
+  don't need to submit it again. You'll get another email once it's decided.
+</p>`, utils.EscapeEmailHTML(title))
+
+	html := utils.BuildStyledEmail(heading, subject, body)
+	if err := sender.SendEmail(*user.Email, "Organizer", subject, html, utils.NotificationFromEmail(), "SFLuv Volunteering"); err != nil {
+		a.logger.Logf("error sending volunteer event reopened email: %s", err)
+	}
+}
+
 func (a *AppService) AdminRejectVolunteerEvent(w http.ResponseWriter, r *http.Request) {
 	userDid := utils.GetDid(r)
 	if userDid == nil {

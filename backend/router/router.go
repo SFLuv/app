@@ -475,6 +475,7 @@ func AddAdminRoutes(r *chi.Mux, s *handlers.AppService) {
 	r.Post("/admin/volunteer-events/{id}/edit/approve", withAdmin(s.AdminApproveVolunteerEventEdit, s))
 	r.Post("/admin/volunteer-events/{id}/edit/reject", withAdmin(s.AdminRejectVolunteerEventEdit, s))
 	r.Post("/admin/volunteer-events/{id}/reject", withAdmin(s.AdminRejectVolunteerEvent, s))
+	r.Post("/admin/volunteer-events/{id}/reopen", withAdmin(s.AdminReopenVolunteerEvent, s))
 	r.Get("/admin/volunteer-events/{id}/codes.csv", withAdmin(s.AdminDownloadVolunteerEventCodes, s))
 	// JSON for the printable-card export, CSV for a spreadsheet. Same codes,
 	// same organization scoping — see loadVolunteerEventCodes.
