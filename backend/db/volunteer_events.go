@@ -1481,6 +1481,28 @@ func (s *BotDB) RejectVolunteerEvent(ctx context.Context, eventId string, approv
 	return nil
 }
 
+// ReopenVolunteerEvent puts a rejected event back to pending, for when it was
+// rejected by mistake. A rejection touched nothing but these columns (no codes,
+// no allocation: those come only with approval), so clearing them is a full
+// undo, and the event then goes through the normal approve flow again.
+func (s *BotDB) ReopenVolunteerEvent(ctx context.Context, eventId string) error {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE events
+		SET review_status = 'pending',
+			rejected_reason = '',
+			approved_by = '',
+			updated_at = EXTRACT(EPOCH FROM NOW())::BIGINT
+		WHERE id = $1 AND is_volunteer = TRUE AND review_status = 'rejected';
+	`, eventId)
+	if err != nil {
+		return fmt.Errorf("error reopening event: %s", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrEventNotFound
+	}
+	return nil
+}
+
 // GetOrganizationVolunteerEvents lists an organization's events across all
 // review states, so an affiliate can see their own pending requests.
 func (s *BotDB) GetOrganizationVolunteerEvents(ctx context.Context, organizationId int64, f *structs.VolunteerEventsFilter) ([]*VolunteerEventRow, int, error) {
