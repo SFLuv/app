@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SFLuv/app/backend/crmmail"
 	"github.com/SFLuv/app/backend/structs"
 	"github.com/jackc/pgx/v5"
 )
@@ -28,6 +29,31 @@ type CRMMailAccount struct {
 	RefreshSealed   string     `json:"-"`
 	AccessSealed    string     `json:"-"`
 	AccessExpiresAt *time.Time `json:"-"`
+	// Scopes is what Google granted; Services says it for people.
+	Scopes   string            `json:"-"`
+	Services CRMGoogleServices `json:"services"`
+}
+
+// CRMGoogleServices is what one Google connection can be used for. A
+// connection made before Calendar and Contacts were asked for has only mail
+// until it's connected again.
+type CRMGoogleServices struct {
+	Mail      bool `json:"mail"`
+	Calendar  bool `json:"calendar"`
+	Contacts  bool `json:"contacts"`
+	Other     bool `json:"other_contacts"`
+	Directory bool `json:"directory"`
+}
+
+// GoogleServices reads a grant.
+func GoogleServices(scopes string) CRMGoogleServices {
+	return CRMGoogleServices{
+		Mail:      crmmail.HasScope(scopes, crmmail.ScopeGmail),
+		Calendar:  crmmail.HasScope(scopes, crmmail.ScopeCalendar),
+		Contacts:  crmmail.HasScope(scopes, crmmail.ScopeContacts),
+		Other:     crmmail.HasScope(scopes, crmmail.ScopeOtherContacts),
+		Directory: crmmail.HasScope(scopes, crmmail.ScopeDirectory),
+	}
 }
 
 // CRMMailAAD names one sealed column of one account, so a token can't be
@@ -76,14 +102,15 @@ func (a *AppDB) CRMMailUpsertAccount(ctx context.Context, orgId int64, userId, e
 	return id, err
 }
 
-const crmMailAccountCols = `id, user_id, email, status, last_error, last_synced_at, created_at, google_sub, refresh_token_sealed, access_token_sealed, access_expires_at`
+const crmMailAccountCols = `id, user_id, email, status, last_error, last_synced_at, created_at, google_sub, refresh_token_sealed, access_token_sealed, access_expires_at, scopes`
 
 func scanMailAccount(row pgx.Row) (*CRMMailAccount, error) {
 	var m CRMMailAccount
-	err := row.Scan(&m.Id, &m.UserId, &m.Email, &m.Status, &m.LastError, &m.LastSyncedAt, &m.CreatedAt, &m.GoogleSub, &m.RefreshSealed, &m.AccessSealed, &m.AccessExpiresAt)
+	err := row.Scan(&m.Id, &m.UserId, &m.Email, &m.Status, &m.LastError, &m.LastSyncedAt, &m.CreatedAt, &m.GoogleSub, &m.RefreshSealed, &m.AccessSealed, &m.AccessExpiresAt, &m.Scopes)
 	if err == pgx.ErrNoRows {
 		return nil, ErrCRMNotFound
 	}
+	m.Services = GoogleServices(m.Scopes)
 	return &m, err
 }
 
@@ -746,4 +773,33 @@ func (a *AppDB) CRMDeleteTemplate(ctx context.Context, v CRMViewer, id int64, ca
 		return ErrCRMNotFound
 	}
 	return nil
+}
+
+// CRMLinkedAttachmentSource finds a saved message for someone who can see a
+// record its thread is linked to: the connection it was linked from, its
+// Gmail id, and its attachments as saved. Reading an attachment goes through
+// that connection, since only the thread's text is kept in the CRM.
+func (a *AppDB) CRMLinkedAttachmentSource(ctx context.Context, v CRMViewer, threadId, messageId int64) (int64, string, string, error) {
+	var accountId int64
+	var gmailId, attachments string
+	err := a.db.QueryRow(ctx, `
+		SELECT COALESCE(t.account_id, 0), m.gmail_message_id, m.attachments::text
+		FROM crm_mail_messages m JOIN crm_mail_threads t ON t.id = m.thread_id
+		WHERE m.id = $2 AND t.id = $1 AND t.organization_id = $3
+			AND EXISTS (
+				SELECT 1 FROM crm_mail_thread_links l
+				LEFT JOIN crm_companies c ON l.record_kind = 'company' AND c.id = l.record_id AND c.deleted_at IS NULL
+				LEFT JOIN crm_contacts p ON l.record_kind = 'contact' AND p.id = l.record_id AND p.deleted_at IS NULL
+				LEFT JOIN crm_deals d ON l.record_kind = 'deal' AND d.id = l.record_id AND d.deleted_at IS NULL
+				WHERE l.thread_id = t.id AND (
+					(c.id IS NOT NULL AND crm_level('company', c.id, c.owner_id, $4, $5) > 0) OR
+					(p.id IS NOT NULL AND crm_level('contact', p.id, p.owner_id, $4, $5) > 0) OR
+					(d.id IS NOT NULL AND crm_level('deal', d.id, d.owner_id, $4, $5) > 0)
+				)
+			);
+	`, threadId, messageId, v.OrgId, v.UserId, v.CRMAdmin).Scan(&accountId, &gmailId, &attachments)
+	if err == pgx.ErrNoRows {
+		return 0, "", "", ErrCRMNotFound
+	}
+	return accountId, gmailId, attachments, err
 }

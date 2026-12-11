@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -10,14 +10,11 @@ import {
   Link2,
   Loader2,
   Mail,
-  MessageSquare,
   MoreHorizontal,
-  Phone,
   Share2,
   StickyNote,
 } from "lucide-react"
 
-import { badgeVariants } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -27,16 +24,19 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
-import { useCrmCan } from "@/components/crm/crm-shell"
-import { ActorName, Avatar, crmErrorMessage, RecordLink } from "@/components/crm/parts"
+import { ActorName, crmErrorMessage, RecordLink } from "@/components/crm/parts"
 import { MailThreadCard } from "@/components/crm/mail-thread-card"
+import {
+  MeetingDetails,
+  MeetingDialog,
+  meetingWhen,
+  useCalendarToast,
+  type CalendarOutcome,
+  type MeetingRecord,
+} from "@/components/crm/meeting-dialog"
 import { TaskEditDialog } from "@/components/crm/tasks-page"
 import {
   formatDateTime,
@@ -49,8 +49,6 @@ import {
   type CrmEvent,
   type CrmKind,
   type CrmMeta,
-  type CrmPerson,
-  type CrmRecordRef,
 } from "@/lib/crm/api"
 import { cn } from "@/lib/utils"
 
@@ -64,7 +62,7 @@ export function eventSentence(event: CrmEvent): ReactNode {
   const kind = kindLabel(event.record.kind).toLowerCase()
   switch (event.kind) {
     case "created":
-      return `created this ${kind}`
+      return d.source === "google_contacts" ? "added it from Google Contacts" : `created this ${kind}`
     case "updated": {
       const changes = (d.changes as { label: string }[] | undefined) ?? []
       return `changed ${changes.map((c) => c.label.toLowerCase()).join(", ") || "it"}`
@@ -126,17 +124,36 @@ export function RichBody({ body }: { body: string }) {
   return <p className="whitespace-pre-wrap break-words text-sm">{parts}</p>
 }
 
-const ACTIVITY_ICON = { note: StickyNote, call: Phone, meeting: CalendarDays, task: CheckSquare }
-const ACTIVITY_VERB = { note: "left a note", call: "logged a call", meeting: "logged a meeting", task: "added a task" }
+// Calls were folded into meetings; "call" only comes from an older server.
+const ACTIVITY_ICON = { note: StickyNote, call: CalendarDays, meeting: CalendarDays, task: CheckSquare }
+const ACTIVITY_VERB = { note: "left a note", call: "logged a meeting", meeting: "logged a meeting", task: "added a task" }
 
-function ActivityCard({ activity, recordKey, meta }: { activity: CrmActivity; recordKey: string; meta?: CrmMeta }) {
+/**
+ * A note, meeting or task, on the timeline or in its own section. A task
+ * opens the same editor as on the Tasks page and a meeting its own form; a
+ * note edits its text in place.
+ */
+export function ActivityCard({
+  activity,
+  recordKey,
+  meta,
+  meetingRecord,
+}: {
+  activity: CrmActivity
+  recordKey: string
+  meta?: CrmMeta
+  /** The record a meeting is edited from; without it, a meeting edits its notes in place. */
+  meetingRecord?: MeetingRecord
+}) {
   const { toast } = useToast()
+  const say = useCalendarToast()
   const [editing, setEditing] = useState(false)
-  // A task opens the same editor as on the Tasks page; the rest edit their text in place.
   const [editingTask, setEditingTask] = useState(false)
+  const [editingMeeting, setEditingMeeting] = useState(false)
   const [body, setBody] = useState(activity.body)
   const update = useCrmWrite((crm, patch: Record<string, unknown>) => crm.patch(`/crm/activities/${activity.id}`, patch))
-  const remove = useCrmWrite((crm) => crm.del(`/crm/activities/${activity.id}`))
+  const remove = useCrmWrite((crm) => crm.del<{ calendar?: CalendarOutcome }>(`/crm/activities/${activity.id}`))
+  const isMeeting = activity.kind === "meeting" || activity.kind === "call"
   const Icon = ACTIVITY_ICON[activity.kind]
   const isAssignee = activity.assignee?.id === meta?.me.id
   const others = activity.records.filter((r) => `${r.kind}:${r.id}` !== recordKey)
@@ -169,14 +186,30 @@ function ActivityCard({ activity, recordKey, meta }: { activity: CrmActivity; re
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => (activity.kind === "task" ? setEditingTask(true) : setEditing(true))}>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    activity.kind === "task" ? setEditingTask(true) : isMeeting && meetingRecord ? setEditingMeeting(true) : setEditing(true)
+                  }
+                >
                   Edit
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   destructive
                   onSelect={() => {
-                    if (window.confirm("Delete this from the timeline?")) {
-                      void remove.mutateAsync(undefined).catch((err) => toast({ title: "Couldn't delete", description: crmErrorMessage(err), variant: "destructive" }))
+                    const cal = activity.calendar
+                    const onCalendar = isMeeting && cal && cal.status !== "cancelled" && cal.event_link
+                    const question = !onCalendar
+                      ? "Delete this from the CRM?"
+                      : cal.mine
+                        ? `Delete this meeting? Its Google Calendar event is cancelled too${(activity.attendees?.length ?? 0) > 0 ? ", and the guests are told" : ""}.`
+                        : `Delete this meeting from the CRM? It's on ${cal.account_email}'s calendar, which only they can change.`
+                    if (window.confirm(question)) {
+                      void remove
+                        .mutateAsync(undefined)
+                        .then((res) => {
+                          if (res?.calendar && res.calendar.status !== "synced") say(res.calendar, 0, false, "cancelled")
+                        })
+                        .catch((err) => toast({ title: "Couldn't delete", description: crmErrorMessage(err), variant: "destructive" }))
                     }
                   }}
                 >
@@ -200,21 +233,15 @@ function ActivityCard({ activity, recordKey, meta }: { activity: CrmActivity; re
             </span>
           </label>
         )}
-        {activity.kind === "meeting" && activity.title && (
-          <p className="mt-2 text-sm font-medium">{activity.title}</p>
-        )}
+        {isMeeting && activity.title && <p className="mt-2 text-sm font-medium">{activity.title}</p>}
 
         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {activity.kind === "call" && activity.direction && <span className="capitalize">{activity.direction}</span>}
-          {activity.kind === "call" && activity.outcome && <span>{activity.outcome}</span>}
-          {activity.kind === "call" && activity.duration_minutes ? <span>{activity.duration_minutes} min</span> : null}
-          {activity.kind === "meeting" && (
-            <span>
-              {formatDateTime(activity.occurred_at)}
-              {activity.ends_at ? ` – ${formatDateTime(activity.ends_at)}` : ""}
-            </span>
-          )}
-          {activity.kind === "meeting" && activity.location && <span>{activity.location}</span>}
+          {isMeeting && <span>{meetingWhen(activity)}</span>}
+          {isMeeting && activity.location && <span>{activity.location}</span>}
+          {/* What a call logged before calls became meetings. */}
+          {isMeeting && activity.direction && <span className="capitalize">{activity.direction}</span>}
+          {isMeeting && activity.outcome && <span>{activity.outcome}</span>}
+          {isMeeting && activity.duration_minutes ? <span>{activity.duration_minutes} min</span> : null}
           {activity.kind === "task" && activity.due_at && (
             <span className={cn(!activity.done_at && new Date(activity.due_at) < new Date() && "font-medium text-red-600")}>
               Due {formatDateTime(activity.due_at)}
@@ -223,6 +250,8 @@ function ActivityCard({ activity, recordKey, meta }: { activity: CrmActivity; re
           {activity.kind === "task" && activity.assignee && <span>For {activity.assignee.name}</span>}
           {activity.kind === "task" && activity.priority && <span className="capitalize">{activity.priority} priority</span>}
         </div>
+
+        {isMeeting && <MeetingDetails meeting={activity} />}
 
         {editing ? (
           <div className="mt-2 space-y-2">
@@ -251,6 +280,9 @@ function ActivityCard({ activity, recordKey, meta }: { activity: CrmActivity; re
       {activity.kind === "task" && activity.can_edit && (
         <TaskEditDialog task={activity} people={meta?.people} open={editingTask} onOpenChange={setEditingTask} />
       )}
+      {isMeeting && activity.can_edit && meetingRecord && (
+        <MeetingDialog open={editingMeeting} onOpenChange={setEditingMeeting} record={meetingRecord} meeting={activity} />
+      )}
     </div>
   )
 }
@@ -278,7 +310,7 @@ function EventRow({ event }: { event: CrmEvent }) {
 }
 
 /** A record's timeline, newest first, with more loaded on request. */
-export function Timeline({ kind, id }: { kind: CrmKind; id: number }) {
+export function Timeline({ kind, id, meetingRecord }: { kind: CrmKind; id: number; meetingRecord?: MeetingRecord }) {
   const meta = useCrmMeta().data
   const timeline = useCrmTimeline(kind, id)
   const items = useMemo(() => timeline.data?.pages.flatMap((p) => p.items) ?? [], [timeline.data])
@@ -307,7 +339,7 @@ export function Timeline({ kind, id }: { kind: CrmKind; id: number }) {
       <div className="space-y-4">
         {items.map((item) =>
           item.type === "activity" && item.activity ? (
-            <ActivityCard key={`a${item.activity.id}`} activity={item.activity} recordKey={recordKey} meta={meta} />
+            <ActivityCard key={`a${item.activity.id}`} activity={item.activity} recordKey={recordKey} meta={meta} meetingRecord={meetingRecord} />
           ) : item.type === "event" && item.event ? (
             <EventRow key={`e${item.event.id}`} event={item.event} />
           ) : item.type === "mail" && item.mail ? (
@@ -333,362 +365,6 @@ export function Timeline({ kind, id }: { kind: CrmKind; id: number }) {
         </CardTitle>
       </CardHeader>
       <CardContent>{body}</CardContent>
-    </Card>
-  )
-}
-
-// ── The composer ─────────────────────────────────────────────────────────────
-
-/**
- * A textarea that offers CRM people after "@". The text shows "@Name"; the
- * names picked are turned into mention tokens when it's sent.
- */
-function MentionTextarea({
-  value,
-  onChange,
-  people,
-  onMention,
-  placeholder,
-  rows = 3,
-}: {
-  value: string
-  onChange: (v: string) => void
-  people: CrmPerson[]
-  onMention: (p: CrmPerson) => void
-  placeholder?: string
-  rows?: number
-}) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  const [query, setQuery] = useState<string | null>(null)
-  const matches = query === null ? [] : people.filter((p) => p.name.toLowerCase().includes(query.toLowerCase())).slice(0, 6)
-
-  const onInput = (text: string) => {
-    onChange(text)
-    const caret = ref.current?.selectionStart ?? text.length
-    const before = text.slice(0, caret)
-    const m = /(^|\s)@([\w.\- ]{0,30})$/.exec(before)
-    setQuery(m ? m[2] : null)
-  }
-
-  const pick = (p: CrmPerson) => {
-    const el = ref.current
-    const caret = el?.selectionStart ?? value.length
-    const before = value.slice(0, caret).replace(/@([\w.\- ]{0,30})$/, `@${p.name} `)
-    onChange(before + value.slice(caret))
-    onMention(p)
-    setQuery(null)
-    setTimeout(() => el?.focus(), 0)
-  }
-
-  return (
-    <div className="relative">
-      <Textarea
-        ref={ref}
-        rows={rows}
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onInput(e.target.value)}
-        onKeyDown={(e) => {
-          if (matches.length > 0 && (e.key === "Enter" || e.key === "Tab")) {
-            e.preventDefault()
-            pick(matches[0])
-          }
-          if (e.key === "Escape") setQuery(null)
-        }}
-      />
-      {matches.length > 0 && (
-        <div className="absolute left-2 top-full z-20 mt-1 w-64 rounded-lg border bg-popover p-1 shadow-md">
-          {matches.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
-              onMouseDown={(e) => {
-                e.preventDefault()
-                pick(p)
-              }}
-            >
-              <Avatar name={p.name} />
-              <span className="truncate">{p.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function toTokens(text: string, mentioned: CrmPerson[]) {
-  let out = text
-  for (const p of mentioned) {
-    out = out.split(`@${p.name}`).join(`@[${p.name}](user:${p.id})`)
-  }
-  return out
-}
-
-function localNow() {
-  const d = new Date()
-  d.setMinutes(d.getMinutes() - d.getTimezoneOffset())
-  return d.toISOString().slice(0, 16)
-}
-
-function toISO(local: string) {
-  return local ? new Date(local).toISOString() : undefined
-}
-
-type ComposerKind = "note" | "call" | "meeting" | "task"
-
-/** Logs a note, call, meeting or task on a record. */
-export function Composer({
-  kind,
-  id,
-  level,
-  related = [],
-}: {
-  kind: CrmKind
-  id: number
-  level: number
-  /** Linked records the activity can also go on. */
-  related?: CrmRecordRef[]
-}) {
-  const can = useCrmCan()
-  const meta = useCrmMeta().data
-  const { toast } = useToast()
-  const [tab, setTab] = useState<ComposerKind>("note")
-  const [body, setBody] = useState("")
-  const [mentioned, setMentioned] = useState<CrmPerson[]>([])
-  const [title, setTitle] = useState("")
-  const [direction, setDirection] = useState("outbound")
-  const [outcome, setOutcome] = useState("Connected")
-  const [duration, setDuration] = useState("")
-  const [when, setWhen] = useState(localNow())
-  const [ends, setEnds] = useState("")
-  const [location, setLocation] = useState("")
-  const [due, setDue] = useState("")
-  const [priority, setPriority] = useState("")
-  const [assignee, setAssignee] = useState("")
-  const [reminder, setReminder] = useState("")
-  const [alsoOn, setAlsoOn] = useState<Set<string>>(new Set())
-  const log = useCrmWrite((crm, payload: Record<string, unknown>) => crm.post(`/crm/records/${kind}/${id}/activities`, payload))
-
-  if (!can.edit || level < 2) {
-    return (
-      <Card>
-        <CardContent className="pt-card">
-          <p className="text-sm text-muted-foreground">You can view this {kindLabel(kind).toLowerCase()} but not log activity on it.</p>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  const reset = () => {
-    setBody("")
-    setMentioned([])
-    setTitle("")
-    setDuration("")
-    setWhen(localNow())
-    setEnds("")
-    setLocation("")
-    setDue("")
-    setPriority("")
-    setAssignee("")
-    setReminder("")
-    setAlsoOn(new Set())
-  }
-
-  const submit = async () => {
-    const records = related
-      .filter((r) => alsoOn.has(`${r.kind}:${r.id}`))
-      .map((r) => ({ kind: r.kind, id: r.id }))
-    const payload: Record<string, unknown> = { kind: tab, body: toTokens(body, mentioned), records }
-    if (tab === "call") {
-      payload.direction = direction
-      payload.outcome = outcome
-      if (duration) payload.duration_minutes = Number(duration)
-      payload.occurred_at = toISO(when)
-    }
-    if (tab === "meeting") {
-      payload.title = title
-      payload.occurred_at = toISO(when)
-      if (ends) payload.ends_at = toISO(ends)
-      payload.location = location
-    }
-    if (tab === "task") {
-      payload.title = title
-      if (due) payload.due_at = toISO(due)
-      if (priority) payload.priority = priority
-      if (assignee) payload.assignee_id = assignee
-      if (reminder) payload.reminder_at = toISO(reminder)
-    }
-    try {
-      await log.mutateAsync(payload)
-      reset()
-    } catch (err) {
-      toast({ title: "Couldn't log it", description: crmErrorMessage(err), variant: "destructive" })
-    }
-  }
-
-  const ready = tab === "note" ? body.trim() !== "" : tab === "task" ? title.trim() !== "" : true
-  const tabs: { value: ComposerKind; label: string; icon: typeof StickyNote }[] = [
-    { value: "note", label: "Note", icon: MessageSquare },
-    { value: "call", label: "Call", icon: Phone },
-    { value: "meeting", label: "Meeting", icon: CalendarDays },
-    { value: "task", label: "Task", icon: CheckSquare },
-  ]
-
-  return (
-    <Card>
-      <CardContent className="pt-card">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as ComposerKind)} className="space-y-4">
-          <TabsList className="grid w-full grid-cols-4">
-            {tabs.map((t) => (
-              <TabsTrigger key={t.value} value={t.value} className="gap-1.5 px-2">
-                <t.icon className="hidden h-3.5 w-3.5 sm:block" /> {t.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-
-          {/* One panel for every kind: the fields below are shared, so
-              switching kinds keeps what's been typed. */}
-          <TabsContent value={tab} className="mt-0 space-y-4">
-            {(tab === "meeting" || tab === "task") && (
-              <Input placeholder={tab === "task" ? "What needs doing?" : "Meeting title"} value={title} onChange={(e) => setTitle(e.target.value)} />
-            )}
-
-            {tab === "call" && (
-              <div className="grid gap-3 sm:grid-cols-4">
-                <Select value={direction} onValueChange={setDirection}>
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="outbound">Outbound</SelectItem>
-                    <SelectItem value="inbound">Inbound</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select value={outcome} onValueChange={setOutcome}>
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {["Connected", "Left voicemail", "No answer", "Busy", "Wrong number"].map((o) => (
-                      <SelectItem key={o} value={o}>
-                        {o}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Input className="h-9" inputMode="numeric" placeholder="Minutes" value={duration} onChange={(e) => setDuration(e.target.value.replace(/\D/g, ""))} />
-                <Input className="h-9" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-              </div>
-            )}
-
-            {tab === "meeting" && (
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Starts</Label>
-                  <Input className="h-9" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Ends</Label>
-                  <Input className="h-9" type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Where</Label>
-                  <Input className="h-9" value={location} onChange={(e) => setLocation(e.target.value)} />
-                </div>
-              </div>
-            )}
-
-            {tab === "task" && (
-              <div className="grid gap-3 sm:grid-cols-4">
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Due</Label>
-                  <Input className="h-9" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">For</Label>
-                  <Select value={assignee || "__me"} onValueChange={(v) => setAssignee(v === "__me" ? "" : v)}>
-                    <SelectTrigger className="h-9">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__me">Me</SelectItem>
-                      {(meta?.people ?? [])
-                        .filter((p) => p.id !== meta?.me.id)
-                        .map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.name}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Priority</Label>
-                  <Select value={priority || "__none"} onValueChange={(v) => setPriority(v === "__none" ? "" : v)}>
-                    <SelectTrigger className="h-9">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none">None</SelectItem>
-                      <SelectItem value="low">Low</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Remind</Label>
-                  <Input className="h-9" type="datetime-local" value={reminder} onChange={(e) => setReminder(e.target.value)} />
-                </div>
-              </div>
-            )}
-
-            <MentionTextarea
-              value={body}
-              onChange={setBody}
-              people={(meta?.people ?? []).filter((p) => p.id !== meta?.me.id)}
-              onMention={(p) => setMentioned((m) => (m.some((x) => x.id === p.id) ? m : [...m, p]))}
-              placeholder={tab === "note" ? "Write a note. Type @ to mention someone." : "Notes (optional)"}
-              rows={tab === "note" ? 3 : 2}
-            />
-
-            {related.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                Also log on:
-                {related.map((r) => {
-                  const key = `${r.kind}:${r.id}`
-                  const on = alsoOn.has(key)
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => {
-                        const next = new Set(alsoOn)
-                        if (on) next.delete(key)
-                        else next.add(key)
-                        setAlsoOn(next)
-                      }}
-                      className={cn(badgeVariants({ variant: on ? "default" : "outline" }), "font-medium", !on && "hover:bg-muted")}
-                    >
-                      {r.title}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            <div className="flex justify-end">
-              <Button size="sm" onClick={() => void submit()} disabled={!ready || log.isPending}>
-                {log.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {tab === "note" ? "Add note" : tab === "task" ? "Add task" : `Log ${tab}`}
-              </Button>
-            </div>
-          </TabsContent>
-        </Tabs>
-      </CardContent>
     </Card>
   )
 }

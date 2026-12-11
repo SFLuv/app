@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { Bot, Eye, FileText, Link2, Mail, ScrollText, SlidersHorizontal, Tag, Workflow, type LucideIcon } from "lucide-react"
+import { Bot, Contact, Eye, FileText, Link2, Mail, ScrollText, SlidersHorizontal, Tag, Workflow, type LucideIcon } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 import { useCrmCan } from "@/components/crm/crm-shell"
 import { AgentsSettings } from "@/components/crm/settings/agents-settings"
 import { FieldsSettings } from "@/components/crm/settings/fields-settings"
-import { MailAccountsSettings } from "@/components/crm/settings/mail-accounts-settings"
+import { ContactSyncSettings, MailAccountsSettings } from "@/components/crm/settings/mail-accounts-settings"
 import { MailLinkingSettings } from "@/components/crm/settings/mail-linking-settings"
 import { MailTemplatesSettings } from "@/components/crm/settings/mail-templates-settings"
 import { PipelinesSettings } from "@/components/crm/settings/pipelines-settings"
@@ -64,12 +64,21 @@ export const CRM_SETTINGS_SECTIONS: CrmSettingsSection[] = [
   },
   {
     id: "mail",
-    label: "Gmail accounts",
+    label: "Google accounts",
     icon: Mail,
     description:
-      "The Gmail accounts you read and send mail from in the CRM. Only sfluv.org accounts can be connected, and you can connect several. Each is yours alone: nobody else can open it, including a CRM admin viewing the CRM as you. The inbox reads your mail live from Gmail; it isn't copied into the CRM. A thread is saved only when you link it to a record, and then anyone who can see that record can read it.",
+      "The Google accounts you use in the CRM: Gmail to read and send mail, Google Calendar for meetings and their invitations, and Google Contacts and your directory to find people as you type. One sign-in covers all of them. Only sfluv.org accounts can be connected, and you can connect several. Each is yours alone: nobody else can open it, including a CRM admin viewing the CRM as you. The inbox reads your mail live from Gmail; it isn't copied into the CRM. A thread is saved only when you link it to a record, and then anyone who can see that record can read it.",
     needs: "mail",
     render: () => <MailAccountsSettings />,
+  },
+  {
+    id: "google-contacts",
+    label: "Google Contacts",
+    icon: Contact,
+    description:
+      "Bring the contacts saved in your Google account into your CRM, and keep them up to date as they change in Google. What comes in is yours and private until you share it, like anything else you add. A contact you can already edit with the same address is linked rather than duplicated. Deleting a contact in Google leaves it in the CRM.",
+    needs: "mail",
+    render: () => <ContactSyncSettings />,
   },
   {
     id: "mail-linking",

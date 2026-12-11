@@ -2,13 +2,22 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import DOMPurify from "dompurify"
-import { ChevronDown, ImageOff, Link2Off, Mail, Paperclip } from "lucide-react"
+import { ChevronDown, Download, ImageOff, Link2Off, Loader2, Mail, Paperclip } from "lucide-react"
 
-import { Badge } from "@/components/ui/badge"
+import { Badge, badgeVariants } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
 import { ActorName, crmErrorMessage } from "@/components/crm/parts"
-import { formatDateTime, timeAgo, useCrmWrite, type CrmKind, type CrmMailMessage, type CrmMailThreadItem } from "@/lib/crm/api"
+import {
+  formatDateTime,
+  timeAgo,
+  useCrmWrite,
+  type CrmKind,
+  type CrmMailAttachmentRef,
+  type CrmMailMessage,
+  type CrmMailThreadItem,
+} from "@/lib/crm/api"
+import { useCrmApi } from "@/lib/crm/client"
 import { cn } from "@/lib/utils"
 
 /**
@@ -79,8 +88,42 @@ export function SafeMailBody({ html, text }: { html: string; text: string }) {
   )
 }
 
-function MessageView({ message, startOpen }: { message: CrmMailMessage; startOpen: boolean }) {
+/**
+ * Saves an attachment from a linked thread. Only a thread's text is kept in
+ * the CRM, so the server fetches the file from Gmail through the account
+ * that linked it; anyone who can see the record can download it.
+ */
+function useLinkedAttachment(threadId: number) {
+  const crm = useCrmApi()
+  const { toast } = useToast()
+  const [busy, setBusy] = useState<string | null>(null)
+  const download = async (messageId: number, att: CrmMailAttachmentRef) => {
+    if (!att.id) return
+    setBusy(att.id)
+    try {
+      const res = await crm.raw(`/crm/mail/threads/${threadId}/messages/${messageId}/attachments/${encodeURIComponent(att.id)}`)
+      const blob = await res.blob()
+      // Saved as bytes, never opened in the app's own origin.
+      const url = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }))
+      const a = document.createElement("a")
+      a.href = url
+      a.download = att.name || "attachment"
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 30_000)
+    } catch (err) {
+      toast({ title: `Couldn't download ${att.name || "the attachment"}`, description: crmErrorMessage(err), variant: "destructive" })
+    } finally {
+      setBusy(null)
+    }
+  }
+  return { download, busy }
+}
+
+function MessageView({ message, startOpen, threadId }: { message: CrmMailMessage; startOpen: boolean; threadId: number }) {
   const [open, setOpen] = useState(startOpen)
+  const files = useLinkedAttachment(threadId)
   return (
     <div className="border-t pt-2 first:border-t-0 first:pt-0">
       <button type="button" className="flex w-full items-start justify-between gap-2 text-left" onClick={() => setOpen(!open)}>
@@ -96,11 +139,25 @@ function MessageView({ message, startOpen }: { message: CrmMailMessage; startOpe
           <SafeMailBody html={message.body_html} text={message.body_text} />
           {message.attachments.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {message.attachments.map((a) => (
-                <Badge key={a.name} variant="outline" className="gap-1 font-normal">
-                  <Paperclip className="h-3 w-3" /> {a.name}
-                </Badge>
-              ))}
+              {message.attachments.map((a, i) =>
+                a.id ? (
+                  <button
+                    key={a.id}
+                    type="button"
+                    title={`Download ${a.name}`}
+                    disabled={files.busy === a.id}
+                    onClick={() => void files.download(message.id, a)}
+                    className={cn(badgeVariants({ variant: "outline" }), "max-w-full gap-1 font-normal hover:bg-muted")}
+                  >
+                    {files.busy === a.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                    <span className="truncate">{a.name}</span>
+                  </button>
+                ) : (
+                  <Badge key={`${a.name}${i}`} variant="outline" className="gap-1 font-normal">
+                    <Paperclip className="h-3 w-3" /> {a.name}
+                  </Badge>
+                ),
+              )}
             </div>
           )}
         </div>
@@ -109,9 +166,19 @@ function MessageView({ message, startOpen }: { message: CrmMailMessage; startOpe
   )
 }
 
-/** A linked email thread on a record's timeline. */
-export function MailThreadCard({ thread, recordKind, recordId }: { thread: CrmMailThreadItem; recordKind: CrmKind; recordId: number }) {
-  const [open, setOpen] = useState(false)
+/** A linked email thread, on a record's timeline or in its Emails section. */
+export function MailThreadCard({
+  thread,
+  recordKind,
+  recordId,
+  defaultOpen = false,
+}: {
+  thread: CrmMailThreadItem
+  recordKind: CrmKind
+  recordId: number
+  defaultOpen?: boolean
+}) {
+  const [open, setOpen] = useState(defaultOpen)
   const { toast } = useToast()
   const unlink = useCrmWrite((crm) => crm.del(`/crm/mail/threads/${thread.id}/links/${recordKind}/${recordId}`))
   return (
@@ -155,7 +222,7 @@ export function MailThreadCard({ thread, recordKind, recordId }: { thread: CrmMa
         {open && (
           <div className="mt-3 space-y-3">
             {thread.messages.map((m, i) => (
-              <MessageView key={m.id} message={m} startOpen={i === thread.messages.length - 1} />
+              <MessageView key={m.id} message={m} startOpen={i === thread.messages.length - 1} threadId={thread.id} />
             ))}
           </div>
         )}

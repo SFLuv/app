@@ -254,8 +254,8 @@ func (g *CRMAgent) Get(ctx context.Context, kind string, id int64) (map[string]a
 	return out, nil
 }
 
-// Timeline is a record's notes, calls, meetings, tasks, linked email and
-// changes, newest first.
+// Timeline is a record's notes, meetings (calls included), tasks, linked
+// email and changes, newest first.
 func (g *CRMAgent) Timeline(ctx context.Context, kind string, id int64, limit int) ([]map[string]any, error) {
 	kind, err := agentKind(kind)
 	if err != nil {
@@ -293,8 +293,38 @@ func (g *CRMAgent) Timeline(ctx context.Context, kind string, id int64, limit in
 					entry["assignee"] = act.Assignee.Name
 				}
 			}
-			if act.Kind == "call" {
-				entry["direction"], entry["outcome"] = act.Direction, act.Outcome
+			if act.Kind == "meeting" {
+				entry["starts"] = act.OccurredAt
+				if act.EndsAt != nil {
+					entry["ends"] = act.EndsAt
+				}
+				if act.Location != "" {
+					entry["location"] = act.Location
+				}
+				if act.Agenda != "" {
+					entry["agenda"] = act.Agenda
+				}
+				if len(act.Attendees) > 0 {
+					guests := []map[string]any{}
+					for _, at := range act.Attendees {
+						guest := map[string]any{"email": at.Email}
+						if at.Name != "" {
+							guest["name"] = at.Name
+						}
+						if at.Response != "" {
+							guest["response"] = at.Response
+						}
+						guests = append(guests, guest)
+					}
+					entry["guests"] = guests
+				}
+				// What a call logged before calls became meetings.
+				if act.Direction != "" {
+					entry["direction"] = act.Direction
+				}
+				if act.Outcome != "" {
+					entry["outcome"] = act.Outcome
+				}
 			}
 		case it.Event != nil:
 			entry["event"] = it.Event.Kind

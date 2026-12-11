@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -47,7 +47,21 @@ import {
 } from "@/components/crm/parts"
 import { RecordPicker } from "@/components/crm/record-picker"
 import { ShareDialog } from "@/components/crm/share-dialog"
-import { Composer, Timeline } from "@/components/crm/timeline"
+import { Timeline } from "@/components/crm/timeline"
+import { meetingContacts, type MeetingRecord } from "@/components/crm/meeting-dialog"
+import {
+  EmailsSection,
+  MeetingsSection,
+  NotesSection,
+  OverviewSection,
+  RecordAddDialogs,
+  RecordAddMenu,
+  TasksSection,
+  type AddKind,
+  type SectionProps,
+  type SectionTab,
+} from "@/components/crm/record-sections"
+import { SaveToGoogleItem } from "@/components/crm/google-contact"
 import { RecordMailActions } from "@/components/crm/mail-compose"
 import { SfluvLinksPanel } from "@/components/crm/sfluv-links"
 import { EmailGroupsPanel } from "@/components/crm/email-groups-panel"
@@ -61,6 +75,7 @@ import {
   kindSegment,
   useCrmMeta,
   useCrmRecord,
+  useCrmRecordSummary,
   useCrmWrite,
   type CrmField,
   type CrmKind,
@@ -119,7 +134,7 @@ function PropertyRow({
           disabled={!canEdit}
           onClick={() => setEditing(true)}
           className={cn(
-            "block w-full rounded-md text-left text-sm",
+            "block w-full min-w-0 rounded-md text-left text-sm [overflow-wrap:anywhere]",
             canEdit && "-mx-1.5 px-1.5 py-0.5 hover:bg-muted/60",
             !canEdit && "cursor-default",
           )}
@@ -229,27 +244,40 @@ function LinkedPanel({ record, otherKind }: { record: CrmRecordDetail; otherKind
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <KindIcon kind={otherKind} className="text-muted-foreground" />
-          {kindLabel(otherKind, true)}
-          <span className="text-sm font-normal text-muted-foreground">{linked.items.length + linked.hidden}</span>
+        <CardTitle className="flex min-w-0 items-center gap-2 text-lg">
+          <KindIcon kind={otherKind} className="shrink-0 text-muted-foreground" />
+          <span className="truncate">{kindLabel(otherKind, true)}</span>
+          <span className="shrink-0 text-sm font-normal text-muted-foreground">{linked.items.length + linked.hidden}</span>
         </CardTitle>
         {canEdit && (
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5">
             <RecordPicker
               kinds={[otherKind]}
               exclude={linked.items.map((i) => ({ kind: otherKind, id: i.id }))}
               align="end"
               onPick={(r) => void link.mutateAsync(r).catch(fail)}
               trigger={
-                <Button variant="ghost" size="sm" className="h-7 px-2">
-                  <LinkIcon className="mr-1 h-3.5 w-3.5" /> Link
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  aria-label={`Link a ${kindLabel(otherKind).toLowerCase()}`}
+                  title={`Link a ${kindLabel(otherKind).toLowerCase()}`}
+                >
+                  <LinkIcon className="h-3.5 w-3.5" />
                 </Button>
               }
             />
             {can.edit && (
-              <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => setCreating(true)}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> New
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                aria-label={`New ${kindLabel(otherKind).toLowerCase()}`}
+                title={`New ${kindLabel(otherKind).toLowerCase()}`}
+                onClick={() => setCreating(true)}
+              >
+                <Plus className="h-3.5 w-3.5" />
               </Button>
             )}
           </div>
@@ -262,8 +290,8 @@ function LinkedPanel({ record, otherKind }: { record: CrmRecordDetail; otherKind
           <ul className="space-y-2">
             {linked.items.map((item) => (
               <li key={item.id} className="group flex items-start justify-between gap-2">
-                <span className="min-w-0">
-                  <RecordLink record={{ kind: otherKind, id: item.id, title: item.title }} className="text-sm" />
+                <span className="min-w-0 flex-1">
+                  <RecordLink record={{ kind: otherKind, id: item.id, title: item.title }} className="max-w-full text-sm" />
                   {linkedSubtitle(item) ? <span className="block truncate pl-5 text-xs text-muted-foreground">{linkedSubtitle(item)}</span> : null}
                 </span>
                 <span className="flex shrink-0 items-center gap-0.5">
@@ -323,9 +351,9 @@ function SharingSummary({ record, onOpen }: { record: CrmRecordDetail; onOpen: (
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <Share2 className="h-4 w-4 text-muted-foreground" />
-          Who can see this
+        <CardTitle className="flex min-w-0 items-center gap-2 text-lg">
+          <Share2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">Who can see this</span>
         </CardTitle>
         <Button variant="ghost" size="sm" className="h-7 px-2" onClick={onOpen}>
           {record.level >= 4 ? "Manage" : "View"}
@@ -369,9 +397,21 @@ export function RecordPage({ kind, id }: { kind: CrmKind; id: number }) {
   const { toast } = useToast()
   const [sharing, setSharing] = useState(false)
   const [merging, setMerging] = useState(false)
-  const [tab, setTab] = useState<"activity" | "about" | "related">("activity")
+  const [tab, setTab] = useState<SectionTab | "details">("overview")
+  const [adding, setAdding] = useState<AddKind | null>(null)
+  const summary = useCrmRecordSummary(kind, id)
   const save = useCrmWrite((crm, values: Record<string, unknown>) => crm.patch(`/crm/records/${kind}/${id}`, values))
   const remove = useCrmWrite((crm) => crm.del(`/crm/records/${kind}/${id}`))
+
+  // Details is only a tab on a narrow screen; widened, its columns are beside the sections.
+  useEffect(() => {
+    if (tab !== "details") return
+    const wide = window.matchMedia("(min-width: 1024px)")
+    const back = () => wide.matches && setTab("overview")
+    back()
+    wide.addEventListener("change", back)
+    return () => wide.removeEventListener("change", back)
+  }, [tab])
 
   const record = query.data
   const related = useMemo<CrmRecordRef[]>(() => {
@@ -435,12 +475,6 @@ export function RecordPage({ kind, id }: { kind: CrmKind; id: number }) {
       <PropertiesPanel record={record} meta={meta} onSave={onSave} />
     </div>
   )
-  const activity: ReactNode = (
-    <div className="space-y-6">
-      <Composer kind={kind} id={id} level={record.level} related={related} />
-      <Timeline kind={kind} id={id} />
-    </div>
-  )
   const relatedPanel = (
     <div className="space-y-6">
       {CRM_KINDS.filter((k) => k !== kind).map((k) => (
@@ -452,6 +486,70 @@ export function RecordPage({ kind, id }: { kind: CrmKind; id: number }) {
     </div>
   )
 
+  const meetingRecord: MeetingRecord = {
+    kind,
+    id,
+    title: record.title,
+    level: record.level,
+    contacts: meetingContacts(record),
+  }
+  const sectionProps: SectionProps = { record, meetingRecord, onAdd: setAdding, onTab: setTab }
+  const counts = summary.data
+  const sectionTabs: { value: SectionTab; label: string; count?: number }[] = [
+    { value: "overview", label: "Overview" },
+    { value: "emails", label: "Emails", count: counts?.emails },
+    { value: "meetings", label: "Meetings", count: counts?.meetings },
+    { value: "tasks", label: "Tasks", count: counts?.open_tasks },
+    { value: "notes", label: "Notes", count: counts?.notes },
+    { value: "timeline", label: "Timeline" },
+  ]
+  const sectionBody = (value: SectionTab): ReactNode => {
+    switch (value) {
+      case "overview":
+        return <OverviewSection {...sectionProps} />
+      case "emails":
+        return <EmailsSection {...sectionProps} />
+      case "meetings":
+        return <MeetingsSection {...sectionProps} />
+      case "tasks":
+        return <TasksSection {...sectionProps} />
+      case "notes":
+        return <NotesSection {...sectionProps} />
+      case "timeline":
+        return <Timeline kind={kind} id={id} meetingRecord={meetingRecord} />
+    }
+  }
+  // The section tabs; on a narrow screen a Details tab holds what the side columns would.
+  const activity = (
+    <Tabs value={tab} onValueChange={(v) => setTab(v as SectionTab | "details")} className="min-w-0 space-y-4">
+      <div className="-mx-1 overflow-x-auto px-1 pb-0.5">
+        <TabsList className="w-max min-w-full justify-start">
+          {sectionTabs.map((t) => (
+            <TabsTrigger key={t.value} value={t.value} className="gap-1.5 px-2.5">
+              {t.label}
+              {t.count ? <span className="rounded-full bg-muted-foreground/15 px-1.5 text-[11px] font-medium tabular-nums">{t.count}</span> : null}
+            </TabsTrigger>
+          ))}
+          <TabsTrigger value="details" className="px-2.5 lg:hidden">
+            Details
+          </TabsTrigger>
+        </TabsList>
+      </div>
+      {sectionTabs.map((t) => (
+        <TabsContent key={t.value} value={t.value} className="mt-0">
+          {tab === t.value ? sectionBody(t.value) : null}
+        </TabsContent>
+      ))}
+      <TabsContent value="details" className="mt-0 space-y-6 lg:hidden">
+        {tab === "details" && (
+          <>
+            {about}
+            {relatedPanel}
+          </>
+        )}
+      </TabsContent>
+    </Tabs>
+  )
   return (
     <div className="space-y-6">
       <Card>
@@ -495,6 +593,7 @@ export function RecordPage({ kind, id }: { kind: CrmKind; id: number }) {
                 >
                   <LinkIcon /> Copy link
                 </DropdownMenuItem>
+                {kind === "contact" && <SaveToGoogleItem contactId={id} />}
                 {can.delete && record.level >= 4 && (
                   <>
                     <DropdownMenuItem onSelect={() => setMerging(true)}>
@@ -529,28 +628,14 @@ export function RecordPage({ kind, id }: { kind: CrmKind; id: number }) {
         )}
       </Card>
 
-      <div className="hidden gap-6 lg:grid lg:grid-cols-[280px_minmax(0,1fr)_300px]">
-        {about}
+      <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)_300px]">
+        <div className="hidden lg:block">{about}</div>
         {activity}
-        {relatedPanel}
+        <div className="hidden lg:block">{relatedPanel}</div>
       </div>
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "activity" | "about" | "related")} className="space-y-4 lg:hidden">
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="activity">Activity</TabsTrigger>
-          <TabsTrigger value="about">About</TabsTrigger>
-          <TabsTrigger value="related">Related</TabsTrigger>
-        </TabsList>
-        <TabsContent value="activity" className="mt-0">
-          {activity}
-        </TabsContent>
-        <TabsContent value="about" className="mt-0">
-          {about}
-        </TabsContent>
-        <TabsContent value="related" className="mt-0">
-          {relatedPanel}
-        </TabsContent>
-      </Tabs>
 
+      <RecordAddMenu record={record} onAdd={(k) => setAdding(k)} />
+      <RecordAddDialogs adding={adding} onClose={() => setAdding(null)} record={record} meetingRecord={meetingRecord} related={related} />
       <ShareDialog open={sharing} onOpenChange={setSharing} record={record} />
       <MergeDialog open={merging} onOpenChange={setMerging} record={record} />
     </div>

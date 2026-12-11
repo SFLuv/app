@@ -1,0 +1,22 @@
+CONTRACTOR NAME:,PJ O'Leary,,,,,
+SERVICE/TITLE:,,,,,,
+INVOICE DATE:,2026-12-07,,,,,
+SERVICE PERIOD: ,2026-11-30 to 2026-12-07,,,,,
+HOURLY RATE:,,,,,,
+% SFLUV,10.00%,,,,,
+,,,,,,
+DATE,,DESCRIPTION,,HOURS                ( input numbers only),,AMOUNT BILLED
+2026-11-30,,"Last week committed; the gas top-up and the paymaster's funding traced, and the paymaster's minimum CELO raised (app #241); whether Zeffy can take SFLuv as a payment; the CRM planned and built on pjol/crm in seven phases - access and its shell, sharing, organizations, contacts and deals with timelines, tasks and a board, warp, Gmail, links to SFLUV records with CSV import and export, read-only agent tools - and reviewed (4.03 measured)",,4.03,,0.00
+2026-12-01,,"A mock Gmail so the CRM inbox runs locally, and a fuller inbox; the reply dialog and the collapsing sidebar (1.81 measured)",,1.81,,0.00
+2026-12-02,,"Page title bars with their tabs, the CRM restyled, email groups and mass email; fixes from testing; the sales pipeline made a donor pipeline in dollars; the admin panel folded from fourteen tabs to seven with no access lost; a click anywhere opens an email and a double-click opens its own page; hours recorded. Keyboard time 12:00-16:51 (2.51 measured + 2.34 on the contractor's account)",,4.85,,0.00
+2026-12-04,,"Sanchez's event surveys merged and every migration checked for data loss on a scratch database; the admin MCP reads every chat its signed-in admin can; the scope, app #245 and mobile #14, and what to configure at go-live; CRM Google client env names, the mass email postal address, CAN-SPAM for hand-sent blasts, one-click unsubscribe; three sidebar fixes (app #246); subtitles moved into tooltips across the app, and the My Organization page as tiles; app #245, mobile #14, app #246 and app #247 merged (2.35 measured)",,2.35,,0.00
+2026-12-05,,"Layout fixes: page titles in the shared header, one access card for every role page, the Settings and CRM settings pages tidied, a dead settings tab removed (app #248, merged); the postal address formatted; hours recorded and pushed (0.31 measured)",,0.31,,0.00
+2026-12-07,,"The week re-measured, closed and reported (0.06 measured)",,0.06,,0.00
+,,,,,,0.00
+,,,,,,
+ TOTAL: ,,,,13.41,, $ -
+PAYMENT IN SFLUV,,,,,, $ -
+PAYMENT IN USD,,,,,, $ -
+,,,,,,
+METHOD:,,"11.063h measured from PJ's session-transcript timestamps and PJ's pull-request actions on GitHub (opening and merging), clustered into sittings on a 30-minute gap, across every SFLUV Claude project's transcripts, checked against PJ's commits, checkouts and pull requests in app, mobile-app, webpage, contracts and animations. 2.343h on the contractor's own account of Wednesday Dec 2, when the session ran straight through from about noon. 13.406h in all, shown as 13.41. Restated on Dec 7 at the contractor's direction to count the pull-request actions: 11.96 before, 13.41 after. Itemised in branch-scopes/pjol/week-2026-11-30.md, rounds 1-20 and its Correction.",,,,
+WEAKNESSES:,,"Dec 2's 2.343h rests on the contractor's account: 12:00-12:32:50 on their word alone, 12:32:50-12:39:24 with the dev database up before the first message, and 13:43:20-15:24:33 testing in the browser, which the transcript doesn't show. Dec 4's 16:28-16:59 and 17:04-18:00 (1.44h) are counted from the contractor's merges alone; the session transcript is silent in both. Much of Nov 30 from 16:35 and Dec 1 from 11:32 is the session working through a single request on its own. Nov 30's first 0.16h falls before noon, after the previous week closed. The week is measured to 11:11:08 on Dec 7, before noon; committing the report and this restatement come after and go in the next week.",,,,

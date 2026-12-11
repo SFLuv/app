@@ -92,6 +92,11 @@ type mailbox struct {
 	LabelSeq    int                 `json:"label_seq"`
 	Messages    map[string]*message `json:"messages"`
 	Drafts      map[string]string   `json:"drafts"` // draft id → message id
+	// Its calendar and contacts (workspace.go).
+	Events         map[string]*calEvent `json:"events,omitempty"`
+	Contacts       []*gContact          `json:"contacts,omitempty"`
+	ContactSeq     uint64               `json:"contact_seq,omitempty"`
+	ContactsSeeded bool                 `json:"contacts_seeded,omitempty"`
 }
 
 type message struct {
@@ -229,11 +234,30 @@ func (s *Server) routes() {
 	m.Handle("POST "+u+"/drafts", s.api(uploadLimit, s.createDraft))
 	m.Handle("PUT "+u+"/drafts/{id}", s.api(uploadLimit, s.updateDraft))
 
+	const cal = "/calendar/v3/calendars/primary/events"
+	calendar := []string{crmmail.ScopeCalendar}
+	m.Handle("POST "+cal, s.apiFor(jsonLimit, calendar, s.insertEvent))
+	m.Handle("GET "+cal+"/{id}", s.apiFor(0, calendar, s.getEvent))
+	m.Handle("PATCH "+cal+"/{id}", s.apiFor(jsonLimit, calendar, s.patchEvent))
+	m.Handle("DELETE "+cal+"/{id}", s.apiFor(0, calendar, s.deleteEvent))
+	m.HandleFunc("GET /event/{mailbox}/{id}", s.handleEventPage)
+	m.HandleFunc("GET /meet/{code}", s.handleMeetPage)
+
+	const people = "/people/v1"
+	contacts := []string{crmmail.ScopeContacts}
+	m.Handle("GET "+people+"/people:searchContacts", s.apiFor(0, contacts, s.searchContacts))
+	m.Handle("GET "+people+"/otherContacts:search", s.apiFor(0, []string{crmmail.ScopeOtherContacts}, s.searchOtherContacts))
+	m.Handle("GET "+people+"/people:searchDirectoryPeople", s.apiFor(0, []string{crmmail.ScopeDirectory}, s.searchDirectory))
+	m.Handle("GET "+people+"/people/me/connections", s.apiFor(0, contacts, s.listConnections))
+	m.Handle("POST "+people+"/people:createContact", s.apiFor(jsonLimit, contacts, s.createContact))
+
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		gmailError(w, http.StatusNotFound, "The mock doesn't implement "+r.Method+" "+r.URL.Path)
 	}
 	m.HandleFunc("/gmail/", notFound)
 	m.HandleFunc("/upload/", notFound)
+	m.HandleFunc("/calendar/v3/", notFound)
+	m.HandleFunc("/people/v1/", notFound)
 	s.mux = m
 }
 
@@ -570,6 +594,11 @@ type call struct {
 // a slow upload doesn't stall everything else), checks the bearer token and
 // the mailbox's rate-limit switch, and saves whatever the handler changed.
 func (s *Server) api(limit int64, h func(c *call)) http.Handler {
+	return s.apiFor(limit, []string{gmailScope}, h)
+}
+
+// apiFor wraps an endpoint of any of the APIs, which needs one of scopes.
+func (s *Server) apiFor(limit int64, scopes []string, h func(c *call)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body []byte
 		if limit > 0 {
@@ -595,7 +624,11 @@ func (s *Server) api(limit int64, h func(c *call)) http.Handler {
 			gmailError(w, http.StatusUnauthorized, "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.")
 			return
 		}
-		if !hasScope(g.Scope, gmailScope) {
+		granted := false
+		for _, want := range scopes {
+			granted = granted || hasScope(g.Scope, want)
+		}
+		if !granted {
 			gmailError(w, http.StatusForbidden, "Request had insufficient authentication scopes.")
 			return
 		}

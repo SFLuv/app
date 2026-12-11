@@ -86,7 +86,8 @@ frontend/
 - `/merchant-status` — W9 compliance status
 - `/unwrap` — Token unwrapping UI
 - `/map` — Full merchant location map
-- `/crm` — The CRM (house organization staff with CRM permissions): contacts, organizations, deals, Gmail inbox
+- `/crm` — The CRM (house organization staff with CRM permissions): contacts, organizations, deals, Gmail inbox, meetings on Google Calendar
+- `/photo-gallery` — Every photo on the platform except chat and email images, plus uploaded logos and app renderings (house organization staff granted `admin.photos.view`)
 
 ## Core Domain Concepts
 
@@ -207,8 +208,9 @@ Every payout runs through one choke point (`decidePayout` in `backend/handlers/p
 ### CRM
 A staff CRM owned by the house organization; see `docs/CRM.md`. Records are personal until shared, and every
 read goes through the SQL function `crm_level()`. Permissions are the `crm.*` section of organization member
-permissions. A `crm.admin` can "warp" into someone's CRM, recorded as an admin action. Gmail is connected per
-person (`backend/crmmail/`). Email groups and mass email (Mailgun, from no_reply@sfluv.org) skip anyone who declined
+permissions. A `crm.admin` can "warp" into someone's CRM, recorded as an admin action. Google is connected per
+person with one sign-in covering Gmail, Calendar (meetings and their invitations) and Contacts (`backend/crmmail/`);
+calls and meetings are one kind, `meeting`. Email groups and mass email (Mailgun, from no_reply@sfluv.org) skip anyone who declined
 email or unsubscribed. AI agents get read-only tools at `/mcp/crm`.
 
 ### Account Abstraction

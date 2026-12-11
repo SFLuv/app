@@ -138,8 +138,32 @@ export interface CrmRecordDetail extends CrmRecord {
   shares: CrmShare[]
 }
 
+/** Someone invited to a meeting: a CRM teammate, a CRM contact or any address. */
+export interface CrmAttendee {
+  email: string
+  name?: string
+  kind: "team" | "contact" | "guest"
+  user_id?: string
+  contact_id?: number
+  /** Google Calendar's answer: needsAction, accepted, tentative or declined. */
+  response?: string
+}
+
+/** A meeting's Google Calendar event, when it has one. */
+export interface CrmActivityCalendar {
+  account_email: string
+  /** Whether the event is on the viewer's own Google account, so editing reaches it. */
+  mine: boolean
+  event_link?: string
+  meet_link?: string
+  status: "synced" | "error" | "cancelled"
+  error?: string
+  synced_at?: string
+}
+
 export interface CrmActivity {
   id: number
+  /** Calls were folded into meetings; "call" only appears from an older server. */
   kind: "note" | "call" | "meeting" | "task"
   author?: CrmPerson
   acting_as?: CrmPerson
@@ -152,6 +176,10 @@ export interface CrmActivity {
   outcome?: string
   ends_at?: string
   location?: string
+  /** What guests see in the invitation; the body stays in the CRM. */
+  agenda?: string
+  attendees?: CrmAttendee[]
+  calendar?: CrmActivityCalendar
   assignee?: CrmPerson
   due_at?: string
   priority?: "low" | "medium" | "high" | ""
@@ -185,7 +213,7 @@ export interface CrmMailMessage {
   body_html: string
   sent_at: string
   direction: "in" | "out"
-  attachments: { name: string; size: number; mime: string }[]
+  attachments: CrmMailAttachmentRef[]
 }
 
 export interface CrmMailThreadItem {
@@ -197,6 +225,13 @@ export interface CrmMailThreadItem {
   linked_by?: CrmPerson
   messages: CrmMailMessage[]
   can_unlink: boolean
+}
+
+export interface CrmMailAttachmentRef {
+  id?: string
+  name: string
+  size: number
+  mime: string
 }
 
 export interface CrmTimelineItem {
@@ -429,6 +464,141 @@ export function useCrmTimeline(kind: CrmKind, id: number) {
     enabled: id > 0,
   })
 }
+
+// ── A record's sections ──────────────────────────────────────────────────────
+
+export type CrmActivityKind = "note" | "meeting" | "task"
+
+export interface CrmRecordSummary {
+  emails: number
+  notes: number
+  meetings: number
+  upcoming_meetings: number
+  tasks: number
+  open_tasks: number
+}
+
+/** Someone in the CRM who can see a record, with the address an invitation goes to. */
+export interface CrmTeamMember {
+  id: string
+  name: string
+  email: string
+  level: number
+}
+
+export function useCrmRecordSummary(kind: CrmKind, id: number) {
+  const crm = useCrmApi()
+  const key = useCrmKey()
+  return useQuery({
+    queryKey: key("summary", kind, id),
+    queryFn: () => crm.get<CrmRecordSummary>(`/crm/records/${kind}/${id}/summary`),
+    enabled: id > 0,
+  })
+}
+
+export function useCrmRecordActivities(kind: CrmKind, id: number, activityKind: CrmActivityKind) {
+  const crm = useCrmApi()
+  const key = useCrmKey()
+  return useQuery({
+    queryKey: key("activities", kind, id, activityKind),
+    queryFn: () => crm.get<{ items: CrmActivity[] }>(`/crm/records/${kind}/${id}/activities${qs({ kind: activityKind })}`),
+    enabled: id > 0,
+  })
+}
+
+export function useCrmRecordMail(kind: CrmKind, id: number) {
+  const crm = useCrmApi()
+  const key = useCrmKey()
+  return useInfiniteQuery({
+    queryKey: key("record-mail", kind, id),
+    initialPageParam: "",
+    queryFn: ({ pageParam }) =>
+      crm.get<{ items: CrmMailThreadItem[] }>(`/crm/records/${kind}/${id}/mail${qs({ before: pageParam || undefined })}`),
+    getNextPageParam: (last) => (last.items.length >= 30 ? last.items[last.items.length - 1].last_message_at : undefined),
+    enabled: id > 0,
+  })
+}
+
+export function useCrmRecordTeam(kind: CrmKind, id: number, enabled = true) {
+  const crm = useCrmApi()
+  const key = useCrmKey()
+  return useQuery({
+    queryKey: key("record-team", kind, id),
+    queryFn: () => crm.get<{ items: CrmTeamMember[] }>(`/crm/records/${kind}/${id}/team`),
+    enabled: enabled && id > 0,
+  })
+}
+
+// ── People: the CRM, the team and Google, for address fields ────────────────
+
+export type CrmPersonSource = "contact" | "team" | "google_contact" | "directory" | "google_other"
+
+/** A person an address field can suggest. */
+export interface CrmPersonSuggestion {
+  email: string
+  name?: string
+  first_name?: string
+  last_name?: string
+  photo?: string
+  source: CrmPersonSource
+  contact_id?: number
+  user_id?: string
+  title?: string
+  organization?: string
+  phones?: string[]
+}
+
+export const PERSON_SOURCE_LABEL: Record<CrmPersonSource, string> = {
+  contact: "CRM contact",
+  team: "Team",
+  google_contact: "Google contact",
+  directory: "Directory",
+  google_other: "Emailed before",
+}
+
+export interface CrmPeopleSuggestResponse {
+  items: CrmPersonSuggestion[]
+  /** Whether any Google account was searched. */
+  google_searched: boolean
+  /** No Google account could be searched because none was given Contacts access. */
+  google_missing: boolean
+}
+
+export function useCrmPeopleSuggest(q: string, enabled = true) {
+  const crm = useCrmApi()
+  const key = useCrmKey()
+  const query = q.trim()
+  return useQuery({
+    queryKey: key("people-suggest", query),
+    queryFn: () => crm.get<CrmPeopleSuggestResponse>(`/crm/people/suggest${qs({ q: query })}`),
+    enabled: enabled && query.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  })
+}
+
+export interface CrmAddressLookup {
+  email: string
+  valid: boolean
+  /** ok: the domain takes mail; none: it doesn't exist or takes none; unknown: DNS didn't answer. */
+  mail_domain?: "ok" | "none" | "unknown"
+  person?: CrmPersonSuggestion
+}
+
+/** Looks up a whole address: whether it can take mail, and who it belongs to. */
+export function useCrmAddressLookup(email: string, enabled = true) {
+  const crm = useCrmApi()
+  const key = useCrmKey()
+  const value = email.trim().toLowerCase()
+  return useQuery({
+    queryKey: key("people-lookup", value),
+    queryFn: () => crm.get<CrmAddressLookup>(`/crm/people/lookup${qs({ email: value })}`),
+    enabled: enabled && LOOKS_LIKE_EMAIL.test(value),
+    staleTime: 5 * 60_000,
+  })
+}
+
+export const LOOKS_LIKE_EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i
 
 export interface CrmTaskParams {
   scope?: "mine" | "created" | "all"
