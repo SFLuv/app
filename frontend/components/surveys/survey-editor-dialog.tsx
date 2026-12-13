@@ -55,6 +55,7 @@ export const volunteerFeedbackTemplate = (): DraftQuestion[] => [
 const kindLabel: Record<SurveyQuestionKind, string> = {
   rating: "Rating",
   choice: "Multiple choice",
+  multi: "Pick all that apply",
   text: "Short answer",
 }
 
@@ -142,7 +143,7 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
             kind: q.kind,
             prompt: q.prompt,
             required: q.required,
-            options: q.kind === "choice" ? q.options.map((o) => o.trim()).filter(Boolean) : undefined,
+            options: q.kind === "choice" || q.kind === "multi" ? q.options.map((o) => o.trim()).filter(Boolean) : undefined,
             scale_max: q.kind === "rating" ? q.scaleMax : undefined,
           })),
         }),
@@ -219,8 +220,9 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
                     value={q.kind}
                     onValueChange={(value) => {
                       const kind = value as SurveyQuestionKind
-                      // A new multiple-choice question starts with two empty answers to fill in.
-                      update(q.key, kind === "choice" && q.options.length === 0 ? { kind, options: ["", ""] } : { kind })
+                      // A new choice question starts with two empty answers to fill in.
+                      const hasOptions = kind === "choice" || kind === "multi"
+                      update(q.key, hasOptions && q.options.length === 0 ? { kind, options: ["", ""] } : { kind })
                     }}
                   >
                     <SelectTrigger className="h-9 w-44 text-sm">
@@ -263,7 +265,7 @@ export function SurveyEditorDialog({ open, onOpenChange, surveysBase, survey, on
                   </Button>
                 </div>
                 <Input placeholder="Question" value={q.prompt} maxLength={300} onChange={(e) => update(q.key, { prompt: e.target.value })} />
-                {q.kind === "choice" && (
+                {(q.kind === "choice" || q.kind === "multi") && (
                   <ChoiceOptionsEditor options={q.options} onChange={(options) => update(q.key, { options })} />
                 )}
               </div>

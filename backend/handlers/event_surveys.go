@@ -102,7 +102,7 @@ func validateSurveyRequest(req *structs.EventSurveyRequest) (*structs.EventSurve
 			}
 			clean.ScaleMax = max
 		case structs.SurveyQuestionText:
-		case structs.SurveyQuestionChoice:
+		case structs.SurveyQuestionChoice, structs.SurveyQuestionMulti:
 			for _, o := range q.Options {
 				o = strings.TrimSpace(o)
 				if o == "" {
@@ -112,6 +112,13 @@ func validateSurveyRequest(req *structs.EventSurveyRequest) (*structs.EventSurve
 					return nil, fmt.Sprintf("an answer in question %d is too long", n)
 				}
 				clean.Options = append(clean.Options, o)
+			}
+			for j, o := range clean.Options {
+				for _, earlier := range clean.Options[:j] {
+					if earlier == o {
+						return nil, fmt.Sprintf("question %d lists %q twice", n, o)
+					}
+				}
 			}
 			if len(clean.Options) < 2 {
 				return nil, fmt.Sprintf("question %d needs at least two answers to choose from", n)
@@ -167,6 +174,47 @@ func validateSurveyAnswers(questions []*structs.EventSurveyQuestion, answers []*
 						return nil, fmt.Sprintf("question %d: pick one of the answers", n)
 					}
 					clean.Choice = choice
+					answered = true
+				}
+			case structs.SurveyQuestionMulti:
+				picked := map[string]bool{}
+				for _, c := range a.Choices {
+					c = strings.TrimSpace(c)
+					if c == "" {
+						continue
+					}
+					valid := false
+					for _, o := range q.Options {
+						if o == c {
+							valid = true
+							break
+						}
+					}
+					if !valid {
+						return nil, fmt.Sprintf("question %d: pick from the answers listed", n)
+					}
+					picked[c] = true
+				}
+				// Keep the survey's option order, so answers line up in the
+				// responses view and the CSV however the client sent them.
+				for _, o := range q.Options {
+					if picked[o] {
+						clean.Choices = append(clean.Choices, o)
+					}
+				}
+				if len(clean.Choices) > 0 {
+					answered = true
+					break
+				}
+				// An app from before multi questions shows this one as a text
+				// box and sends text. Keep what they wrote rather than refuse
+				// the whole survey: they had no way to tick anything.
+				text := strings.TrimSpace(a.Text)
+				if utf8.RuneCountInString(text) > maxSurveyTextAnswer {
+					return nil, fmt.Sprintf("the answer to question %d is too long", n)
+				}
+				if text != "" {
+					clean.Text = text
 					answered = true
 				}
 			case structs.SurveyQuestionText:
@@ -624,6 +672,8 @@ func writeSurveyResponsesCSV(w http.ResponseWriter, name string, responses []*st
 				answers[a.QuestionId] = strconv.Itoa(*a.Rating)
 			case a.Choice != "":
 				answers[a.QuestionId] = a.Choice
+			case len(a.Choices) > 0:
+				answers[a.QuestionId] = strings.Join(a.Choices, "; ")
 			default:
 				answers[a.QuestionId] = a.Text
 			}

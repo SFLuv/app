@@ -134,7 +134,8 @@ export default function EventSurveyPage() {
     if (!view) return
     for (const [i, q] of view.questions.entries()) {
       const a = answers[q.id]
-      const answered = a && (a.rating != null || (a.choice || "").length > 0 || (a.text || "").trim().length > 0)
+      const answered =
+        a && (a.rating != null || (a.choice || "").length > 0 || (a.choices?.length ?? 0) > 0 || (a.text || "").trim().length > 0)
       if (q.required && !answered) {
         setFormError(`Question ${i + 1} needs an answer.`)
         return
@@ -274,6 +275,44 @@ export default function EventSurveyPage() {
                           : "border-border bg-background text-foreground hover:border-[#eb6c6c]/60"
                       }`}
                     >
+                      {option}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+            {q.kind === "multi" && (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">Pick all that apply.</p>
+                {(q.options || []).map((option) => {
+                  const picked = answers[q.id]?.choices ?? []
+                  const selected = picked.includes(option)
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={selected}
+                      onClick={() =>
+                        setAnswer(q, {
+                          // Kept in the survey's option order, whatever order they're tapped in.
+                          choices: (q.options || []).filter((o) => (o === option ? !selected : picked.includes(o))),
+                        })
+                      }
+                      className={`flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition ${
+                        selected
+                          ? "border-[#eb6c6c] bg-[#fff7f7] font-semibold text-foreground dark:bg-[#3a1f1f]"
+                          : "border-border bg-background text-foreground hover:border-[#eb6c6c]/60"
+                      }`}
+                    >
+                      <span
+                        aria-hidden
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border text-[10px] leading-none ${
+                          selected ? "border-[#eb6c6c] bg-[#eb6c6c] text-white" : "border-muted-foreground/50"
+                        }`}
+                      >
+                        {selected ? "✓" : ""}
+                      </span>
                       {option}
                     </button>
                   )
