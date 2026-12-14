@@ -41,12 +41,19 @@ export function AddMemberModal({
   onOpenChange,
   endpoints,
   catalog,
+  canInviteAdmin = true,
   onInvited,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   endpoints: OrgMemberEndpoints
   catalog: CapabilityGroup[]
+  /**
+   * False where inviting an admin is making one and that is not this person's
+   * to do: in SFLuv an admin holds every administrative and CRM permission, so
+   * only the superadmin invites one.
+   */
+  canInviteAdmin?: boolean
   onInvited: () => void
 }) {
   const { authFetch } = useApp()
@@ -142,7 +149,7 @@ export function AddMemberModal({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="member">Member</SelectItem>
-                <SelectItem value="admin">Admin</SelectItem>
+                {canInviteAdmin && <SelectItem value="admin">Admin</SelectItem>}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">

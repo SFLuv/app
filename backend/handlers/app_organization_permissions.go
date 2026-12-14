@@ -147,9 +147,12 @@ func (a *AppService) GetOrganizationPermissions(w http.ResponseWriter, r *http.R
 			entry.Granted = []string{}
 		}
 
-		// Administrative is never inherited and is only disclosed inside the
-		// house organization. CRM likewise: the resolved set shows what the
-		// person can do, the stored set is what the screen edits.
+		// Administrative and CRM are only disclosed inside the house
+		// organization, and are stored rather than resolved: the stored set is
+		// what the screen edits. An admin holds all of both whatever is
+		// stored, which the screen says instead of showing boxes; CRM also
+		// carries the resolved set, for the screens that show what someone
+		// can do.
 		if isHouse {
 			entry.Administrative = []string{}
 			entry.CRMGranted = []string{}
@@ -251,7 +254,8 @@ type setAdministrativeRequest struct {
 }
 
 // SetOrganizationMemberAdministrative configures the SFLuv-only administrative
-// grants. Only the house organization's superadmin may call it.
+// grants. Only the house organization's superadmin may call it, and only for a
+// member: the house's admins hold every administrative capability already.
 //
 // The website capabilities are mirrored onto the credentials that actually gate
 // site editing, so this is a nicer place to set them from without changing how
@@ -281,6 +285,21 @@ func (a *AppService) SetOrganizationMemberAdministrative(w http.ResponseWriter, 
 			http.Error(w, "not an administrative capability: "+capability, http.StatusBadRequest)
 			return
 		}
+	}
+
+	targetRole, err := a.db.GetOrganizationMemberRole(r.Context(), org.Id, req.UserId)
+	if err != nil {
+		a.logger.Logf("error loading member role: %s", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if targetRole == "" {
+		http.Error(w, "they're not a member of this organization", http.StatusNotFound)
+		return
+	}
+	if structs.IsOrgAdminRole(targetRole) {
+		http.Error(w, "admins already hold every administrative permission; change their role first", http.StatusBadRequest)
+		return
 	}
 
 	if err := a.db.SetMemberPermissions(

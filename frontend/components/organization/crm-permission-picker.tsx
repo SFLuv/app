@@ -16,8 +16,8 @@ import type { Capability, CapabilityGroup } from "@/types/organization"
  * CRM's own rules, which differ from the platform roles in three ways:
  *   - nothing is inherited, so "No CRM" is where every member starts;
  *   - "Full CRM" is the crm.all key, which covers everything except CRM admin;
- *   - CRM admin sits apart. Only the superadmin may tick it, and an admin, who
- *     holds the rest of the CRM by being an admin, can still be given it.
+ *   - CRM admin sits apart. Only the superadmin may tick it for a member; an
+ *     admin holds the whole CRM, CRM admin included, by being an admin.
  *
  * `value` is the stored set the server sends as crm_granted; opening the CRM
  * is implied by any other CRM permission, so it is shown ticked without being
@@ -123,12 +123,9 @@ export function CrmPermissionPicker({
 
   if (targetRole === "admin") {
     return (
-      <div className="space-y-2">
-        <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
-          Admins hold every CRM permission except CRM admin.
-        </p>
-        {adminRow}
-      </div>
+      <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
+        Admins hold every CRM permission, CRM admin included.
+      </p>
     )
   }
 
