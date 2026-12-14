@@ -1,6 +1,7 @@
 // Event surveys: see backend/structs/event_survey.go and docs/features/event-surveys.md.
 
-export type SurveyQuestionKind = "rating" | "choice" | "text"
+/** multi = "pick all that apply": any number of options. */
+export type SurveyQuestionKind = "rating" | "choice" | "multi" | "text"
 
 export interface EventSurveyQuestion {
   id: string
@@ -41,6 +42,8 @@ export interface EventSurveyAnswer {
   question_id: string
   rating?: number
   choice?: string
+  /** A multi question's picks, in the survey's option order. */
+  choices?: string[]
   text?: string
 }
 

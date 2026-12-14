@@ -8,6 +8,10 @@ const (
 	SurveyQuestionRating = "rating" // 1 to ScaleMax (default 5)
 	SurveyQuestionChoice = "choice" // one of Options
 	SurveyQuestionText   = "text"   // short free text
+	// SurveyQuestionMulti is "pick all that apply": any number of Options.
+	// Apps from before it existed show it as a text box; see
+	// validateSurveyAnswers for how their answers are kept.
+	SurveyQuestionMulti = "multi"
 )
 
 // Payout states of a survey response's bonus.
@@ -72,7 +76,9 @@ type EventSurveyAnswer struct {
 	QuestionId string `json:"question_id"`
 	Rating     *int   `json:"rating,omitempty"`
 	Choice     string `json:"choice,omitempty"`
-	Text       string `json:"text,omitempty"`
+	// Choices answers a multi question, in the survey's option order.
+	Choices []string `json:"choices,omitempty"`
+	Text    string   `json:"text,omitempty"`
 }
 
 type EventSurveyResponseRequest struct {

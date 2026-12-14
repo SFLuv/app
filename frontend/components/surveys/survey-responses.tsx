@@ -90,6 +90,7 @@ export function SurveyResponses({ surveyPath, eventId, fileName, eventTitles }: 
     const a = r.answers.find((x) => x.question_id === q.id)
     if (!a) return "—"
     if (a.rating != null) return `${a.rating} / ${ratingMax(q)}`
+    if (a.choices?.length) return a.choices.join(", ")
     return a.choice || a.text || "—"
   }
 

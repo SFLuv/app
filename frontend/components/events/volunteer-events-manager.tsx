@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { AlertTriangle, CheckCircle2, Clock, Download, Leaf, Link as LinkIcon, Loader2, Megaphone, MessageSquareText, Pencil, QrCode, Users, XCircle, ChevronRight } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Clock, Download, Leaf, Link as LinkIcon, Loader2, Megaphone, MessageSquareText, Pencil, QrCode, RotateCcw, Users, XCircle, ChevronRight } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -480,6 +480,52 @@ export function VolunteerEventsManager({
         variant: "destructive",
       })
     } finally {
+      setBusyId("")
+    }
+  }
+
+  /**
+   * Undo a rejection. "Reopen as pending" puts it back in the queue and emails
+   * the organizer that it's under review again. "Approve instead" reopens
+   * quietly and approves, so the organizer gets only the approval email; if the
+   * approval fails (e.g. faucet too low) the event is left pending, not
+   * rejected, and the admin sees why.
+   */
+  const reopen = async (event: ManagedVolunteerEvent, approve: boolean) => {
+    const question = approve
+      ? `Approve "${event.title}" instead of rejecting it? The organizer will get the approval email.`
+      : `Reopen "${event.title}"? It goes back to pending and the organizer is emailed that it's under review again.`
+    if (!window.confirm(question)) return
+
+    setBusyId(event.id)
+    try {
+      const res = await authFetch(`${basePath}/${event.id}/reopen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notify: !approve }),
+      })
+      if (!res.ok) throw new Error((await res.text()).trim() || "Unable to reopen the event.")
+      if (approve) {
+        const approveRes = await authFetch(`${basePath}/${event.id}/approve`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        })
+        if (!approveRes.ok) {
+          throw new Error(
+            `Reopened as pending, but not approved: ${(await approveRes.text()).trim() || "unexpected error"}`,
+          )
+        }
+      }
+      toast({ title: approve ? "Event approved — QR codes generated" : "Event reopened as pending" })
+    } catch (err) {
+      toast({
+        title: approve ? "Could not approve event" : "Could not reopen event",
+        description: err instanceof Error ? err.message : "Unexpected error.",
+        variant: "destructive",
+      })
+    } finally {
+      await loadEvents()
       setBusyId("")
     }
   }
@@ -1088,6 +1134,23 @@ export function VolunteerEventsManager({
                       <Button variant="outline" size="sm" disabled={busyId === openEvent.id} onClick={() => review(openEvent, "reject")}>
                         <XCircle className="mr-2 h-3.5 w-3.5" />
                         Reject
+                      </Button>
+                    </>
+                  )}
+                  {/*
+                    Undo for a mistaken rejection: back to pending, or straight
+                    to approved. Both go through the reopen endpoint first, so
+                    an approval still runs the normal faucet check.
+                  */}
+                  {canReview && openEvent.review_status === "rejected" && (
+                    <>
+                      <Button variant="outline" size="sm" disabled={busyId === openEvent.id} onClick={() => reopen(openEvent, false)}>
+                        <RotateCcw className="mr-2 h-3.5 w-3.5" />
+                        Reopen as pending
+                      </Button>
+                      <Button size="sm" disabled={busyId === openEvent.id} onClick={() => reopen(openEvent, true)}>
+                        <CheckCircle2 className="mr-2 h-3.5 w-3.5" />
+                        Approve instead
                       </Button>
                     </>
                   )}
