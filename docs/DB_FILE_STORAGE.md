@@ -58,7 +58,9 @@ The photo gallery (`/photo-gallery`, behind `admin.photos.view`) lists and serve
 these through one route, `GET /photo-gallery/photos/{store}/{id}`:
 
 - `workflow_submission_photos`;
-- `event_photos`, attached ones only;
+- `event_photos`, attached ones only. A recurring event's instances each get
+  copies of its cover photos, and the gallery shows each image once, labelled
+  with the earliest event and found by any of their titles;
 - `site_files`: a website event gallery's photos and covers, and the images the
   site's content and financial documents use;
 - `location_photos` and `location_icons`;

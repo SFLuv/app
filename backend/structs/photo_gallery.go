@@ -103,6 +103,10 @@ type GalleryPhoto struct {
 	Height      int             `json:"height,omitempty"`
 	People      []GalleryPerson `json:"people"`
 
+	// SearchText is more that search matches but the photo doesn't show: the
+	// other titles and organizations of the events sharing a cover photo. Not
+	// sent.
+	SearchText []string `json:"-"`
 	// PersonIds are the people before their names are read; not sent.
 	PersonIds []GalleryPersonRef `json:"-"`
 }
