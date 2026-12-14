@@ -20,6 +20,8 @@ type panelMailbox struct {
 	Email, Name                          string
 	Threads, Unread, Connections, Coming int
 	RateLimited                          bool
+	Contacts                             int
+	Events                               []panelEvent
 }
 
 type panelView struct {
@@ -61,6 +63,13 @@ func (s *Server) handlePanel(w http.ResponseWriter, r *http.Request) {
 				row.Connections++
 			}
 		}
+		s.workspaceOf(mb)
+		for _, c := range mb.Contacts {
+			if !c.Deleted {
+				row.Contacts++
+			}
+		}
+		row.Events = s.upcoming(mb, now)
 		view.Mailboxes = append(view.Mailboxes, row)
 	}
 	s.flush()
@@ -91,6 +100,9 @@ func (s *Server) panelAction(action, email string, now time.Time) string {
 	mb := s.st.Mailboxes[email]
 	if mb == nil {
 		return "There's no mailbox for " + email + "."
+	}
+	if notice, ok := s.workspaceAction(action, mb, now); ok {
+		return notice
 	}
 	switch action {
 	case "deliver":
@@ -188,7 +200,7 @@ var panelPage = template.Must(template.Must(pageTemplates.Clone()).New("panel").
 <body><main class="wide">
 <p class="tag">Mock Gmail for local testing. Nothing here reaches Google.</p>
 <h1>Mock Gmail</h1>
-<p class="sub">Serving Google sign-in and the Gmail API at <code>{{.BaseURL}}</code> for the {{.Domain}} CRM.
+<p class="sub">Serving Google sign-in, the Gmail API, Google Calendar and the People API at <code>{{.BaseURL}}</code> for the {{.Domain}} CRM.
 Mailboxes appear when someone signs in through the CRM's Connect Gmail.
 People in the cast reply about {{.ReplyDelay}} after you write to them.
 {{if .Persisted}}Everything is saved across restarts.{{else}}Nothing is saved: a restart starts over.{{end}}</p>
@@ -206,6 +218,14 @@ People in the cast reply about {{.ReplyDelay}} after you write to them.
 <form method="post" action="{{$.Prefix}}/panel/ratelimit"><input type="hidden" name="email" value="{{.Email}}"><button>Rate-limit {{if .RateLimited}}off{{else}}on{{end}}</button></form>
 <form method="post" action="{{$.Prefix}}/panel/reset"><input type="hidden" name="email" value="{{.Email}}"><button>Reset mailbox</button></form>
 <form method="post" action="{{$.Prefix}}/panel/delete"><input type="hidden" name="email" value="{{.Email}}"><button class="danger">Delete mailbox</button></form>
+<br><span class="hint">Google Contacts ({{.Contacts}}):</span>
+<form method="post" action="{{$.Prefix}}/panel/contact-add"><input type="hidden" name="email" value="{{.Email}}"><button>Add one</button></form>
+<form method="post" action="{{$.Prefix}}/panel/contact-change"><input type="hidden" name="email" value="{{.Email}}"><button>Change one</button></form>
+<form method="post" action="{{$.Prefix}}/panel/contact-delete"><input type="hidden" name="email" value="{{.Email}}"><button>Delete one</button></form>
+<br><span class="hint">Calendar:</span>
+<form method="post" action="{{$.Prefix}}/panel/event-move"><input type="hidden" name="email" value="{{.Email}}"><button>Move the next meeting an hour</button></form>
+<form method="post" action="{{$.Prefix}}/panel/event-cancel"><input type="hidden" name="email" value="{{.Email}}"><button>Cancel the next meeting</button></form>
+{{if .Events}}<ul class="hint">{{range .Events}}<li><a href="{{.Link}}">{{if .Summary}}{{.Summary}}{{else}}(No title){{end}}</a> · {{.When}}{{if .Cancelled}} · cancelled{{end}}{{if .Replies}} · {{.Replies}}{{end}}</li>{{end}}</ul>{{end}}
 </td></tr>
 {{end}}</table></div>
 {{else}}<p class="hint">No mailboxes yet. Connect Gmail in the CRM's settings and sign in here with any address.</p>{{end}}

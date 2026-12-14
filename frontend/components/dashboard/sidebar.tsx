@@ -10,6 +10,7 @@ import {
   Building2,
   ChevronRight,
   Globe,
+  Images,
   LogIn,
   LogOut,
   Map,
@@ -117,6 +118,27 @@ export function DashboardSidebar() {
     }
   }, [siteFetch, status, user?.id])
 
+  // The photo gallery is for house members granted it, and platform admins.
+  // The backend decides: /photo-gallery/access answers 403 for anyone else.
+  const [canOpenGallery, setCanOpenGallery] = useState(false)
+  useEffect(() => {
+    if (status !== "authenticated" || !user) {
+      setCanOpenGallery(false)
+      return
+    }
+    let cancelled = false
+    siteFetch("/photo-gallery/access")
+      .then((res) => {
+        if (!cancelled) setCanOpenGallery(res.ok)
+      })
+      .catch(() => {
+        if (!cancelled) setCanOpenGallery(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [siteFetch, status, user?.id])
+
   // The signup answer counts as much as the role here: isMerchant is recomputed
   // from approved listings, so a merchant whose first shop is still in review
   // would otherwise be shown a regular account's menu while their till sits
@@ -195,6 +217,7 @@ export function DashboardSidebar() {
   if (canEditWebsite) items.push({ title: "Website", icon: Globe, path: "/website" })
   if (canOpenHub) items.push({ title: "Notification Hub", icon: BellRing, path: "/notification-hub" })
   if (canOpenCrm) items.push({ title: "CRM", icon: BriefcaseBusiness, path: "/crm" })
+  if (canOpenGallery) items.push({ title: "Photo Gallery", icon: Images, path: "/photo-gallery" })
   if (user?.isAdmin) items.push({ title: "Admin Panel", icon: Shield, path: "/admin" })
 
   // My Organization is a folder holding the organization's panels. Its chevron

@@ -95,6 +95,17 @@ func AddCRMRoutes(r *chi.Mux, a *handlers.AppService) {
 	r.Post("/crm/records/contact/{id}/primary-company", edit(a.SetCRMPrimaryCompany))
 	r.Post("/crm/records/deal/{id}/stage", edit(a.MoveCRMDealStage))
 
+	// A record's sections, and who on the team its meetings can invite.
+	r.Get("/crm/records/{kind}/{id}/summary", view(a.GetCRMRecordSummary))
+	r.Get("/crm/records/{kind}/{id}/activities", view(a.ListCRMRecordActivities))
+	r.Get("/crm/records/{kind}/{id}/mail", view(a.ListCRMRecordMail))
+	r.Get("/crm/records/{kind}/{id}/team", view(a.GetCRMRecordTeam))
+
+	// Addresses as they're typed: CRM contacts and the team, and Google's
+	// suggestions with a connection.
+	r.Get("/crm/people/suggest", view(a.SuggestCRMPeople))
+	r.Get("/crm/people/lookup", view(a.LookupCRMAddress))
+
 	r.Patch("/crm/activities/{id}", edit(a.UpdateCRMActivity))
 	r.Delete("/crm/activities/{id}", edit(a.DeleteCRMActivity))
 
@@ -126,6 +137,14 @@ func AddCRMRoutes(r *chi.Mux, a *handlers.AppService) {
 	r.Post("/crm/mail/drafts", mail(a.SaveCRMMailDraft))
 	r.Delete("/crm/mail/accounts/{account}/drafts/{message}", mail(a.DiscardCRMMailDraft))
 	r.Delete("/crm/mail/threads/{id}/links/{kind}/{record}", edit(a.UnlinkCRMMailThread))
+	// A linked thread's attachment, for anyone who can see a record it's on.
+	r.Get("/crm/mail/threads/{id}/messages/{message}/attachments/{attachment}", view(a.GetCRMLinkedAttachment))
+	// Google Contacts, on the same connection.
+	r.Get("/crm/google/contacts", mail(a.ListCRMContactSyncs))
+	r.Put("/crm/google/contacts/{account}", mail(a.SetCRMContactSync))
+	r.Post("/crm/google/contacts/{account}/sync", mail(a.RunCRMContactSync))
+	r.Get("/crm/records/contact/{id}/google", mail(a.GetCRMContactGoogle))
+	r.Post("/crm/records/contact/{id}/google", mail(a.SaveCRMContactToGoogle))
 	r.Get("/crm/mail/templates", mail(a.ListCRMMailTemplates))
 	r.Post("/crm/mail/templates", mail(a.SaveCRMMailTemplate))
 	r.Put("/crm/mail/templates/{id}", mail(a.SaveCRMMailTemplate))

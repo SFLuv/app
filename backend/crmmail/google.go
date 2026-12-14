@@ -16,7 +16,8 @@ import (
 	"time"
 )
 
-// Google sign-in for Gmail.
+// Google sign-in for the CRM: one connection per account covers Gmail,
+// Google Calendar and Google Contacts.
 //
 // The OAuth app is Internal to the sfluv.org Workspace, so only sfluv.org
 // accounts can finish signing in; the domain is checked again here on the
@@ -26,7 +27,7 @@ import (
 // except on a local stack that turned on the mock (UseMock), which a
 // production server refuses to do.
 var endpoints = struct {
-	auth, token, revoke, userInfo, gmail, upload string
+	auth, token, revoke, userInfo, gmail, upload, calendar, people string
 }{
 	auth:     "https://accounts.google.com/o/oauth2/v2/auth",
 	token:    "https://oauth2.googleapis.com/token",
@@ -34,6 +35,8 @@ var endpoints = struct {
 	userInfo: "https://openidconnect.googleapis.com/v1/userinfo",
 	gmail:    "https://gmail.googleapis.com/gmail/v1/users/me",
 	upload:   "https://gmail.googleapis.com/upload/gmail/v1/users/me",
+	calendar: "https://www.googleapis.com/calendar/v3",
+	people:   "https://people.googleapis.com/v1",
 }
 
 // The mock's own client id and secret, used when none are set.
@@ -56,19 +59,56 @@ func UseMock(base string) {
 	endpoints.userInfo = base + "/v1/userinfo"
 	endpoints.gmail = base + "/gmail/v1/users/me"
 	endpoints.upload = base + "/upload/gmail/v1/users/me"
+	endpoints.calendar = base + "/calendar/v3"
+	endpoints.people = base + "/people/v1"
 }
 
 // MockURL is the mock's address when it's on, or "".
 func MockURL() string { return mockBase }
 
-// Scopes the CRM asks for: who the account is, and gmail.modify, which
-// covers reading, labels, archive, drafts, trash and sending (but never
-// permanent deletion).
-var Scopes = []string{"openid", "email", "https://www.googleapis.com/auth/gmail.modify"}
+// What a connection can be granted. One sign-in asks for all of them, and
+// Google lets the person untick any but Gmail, which the CRM requires; the
+// rest are used when they're there and asked for again when they're not.
+const (
+	// ScopeGmail covers reading, labels, archive, drafts, trash and sending
+	// (but never permanent deletion).
+	ScopeGmail = "https://www.googleapis.com/auth/gmail.modify"
+	// ScopeCalendar creates, changes and cancels events on the person's own
+	// calendars, which is how a CRM meeting becomes an invitation. It can't
+	// read or change their calendar settings or other people's calendars.
+	ScopeCalendar = "https://www.googleapis.com/auth/calendar.events"
+	// ScopeContacts reads the person's Google Contacts (for suggestions and
+	// the opt-in sync) and adds a CRM contact to them when asked.
+	ScopeContacts = "https://www.googleapis.com/auth/contacts"
+	// ScopeOtherContacts reads "Other contacts": the people Gmail remembers
+	// the person writing to, which is where its suggestions come from.
+	ScopeOtherContacts = "https://www.googleapis.com/auth/contacts.other.readonly"
+	// ScopeDirectory reads the Workspace directory, so colleagues are
+	// suggested by name.
+	ScopeDirectory = "https://www.googleapis.com/auth/directory.readonly"
+)
+
+// Scopes the CRM asks for: who the account is, and the services above.
+var Scopes = []string{"openid", "email", ScopeGmail, ScopeCalendar, ScopeContacts, ScopeOtherContacts, ScopeDirectory}
+
+// HasScope reports whether a space-separated grant includes a scope.
+func HasScope(granted, want string) bool {
+	for _, s := range strings.Fields(granted) {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
 
 // ErrNeedsAuth means the account's grant is gone (revoked, expired, or the
 // password changed): the person has to connect it again.
 var ErrNeedsAuth = errors.New("gmail access needs to be granted again")
+
+// ErrMissingScope means the connection works but wasn't granted the service
+// asked for (it was made before the CRM asked for it, or the person unticked
+// it): connecting again adds it.
+var ErrMissingScope = errors.New("this Google connection wasn't given access to that; connect it again to add it")
 
 // ErrNotConfigured means the server has no Google OAuth app set up.
 var ErrNotConfigured = errors.New("gmail isn't set up on this server")
@@ -149,7 +189,9 @@ func HashState(state string) string {
 
 // AuthorizeURL is where the person goes to grant access. prompt=consent and
 // access_type=offline make Google issue a refresh token every time, so
-// reconnecting an account always repairs it.
+// reconnecting an account always repairs it, and include_granted_scopes keeps
+// what an earlier sign-in granted: reconnecting a Gmail-only connection adds
+// Calendar and Contacts to it rather than starting over.
 func (c Config) AuthorizeURL(state, challenge, loginHint string) string {
 	q := url.Values{}
 	q.Set("client_id", c.ClientID)

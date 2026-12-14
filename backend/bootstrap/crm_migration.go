@@ -671,3 +671,72 @@ func migrateCRMDonorPipeline(ctx context.Context, pools *MigrationPools) error {
 	`)
 	return err
 }
+
+// migrateCRMCalendarContacts brings Google Calendar and Google Contacts into
+// the CRM beside Gmail, on the same connection.
+//
+//   - Calls and meetings become one kind: a meeting. Every logged call is
+//     moved over as a meeting that ended when the call did, keeping its
+//     direction, outcome and length, which still show on it. 'call' stays
+//     allowed in the column so an old client's write can't fail, but the API
+//     records it as a meeting.
+//   - A meeting has guests (teammates, contacts and other addresses, with
+//     their replies), an agenda the guests see (the notes stay in the CRM),
+//     and, when it was put on a calendar, which connection's calendar, the
+//     event, its links and whether the two still agree.
+//   - Contacts sync: per connection, whether the person's Google Contacts are
+//     copied into their CRM, Google's sync token for the next pass, and which
+//     Google contact each CRM contact came from or was saved to.
+func migrateCRMCalendarContacts(ctx context.Context, pools *MigrationPools) error {
+	if _, err := pools.App.Exec(ctx, `
+		ALTER TABLE crm_activities
+			ADD COLUMN IF NOT EXISTS agenda TEXT NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS attendees JSONB NOT NULL DEFAULT '[]'::jsonb,
+			ADD COLUMN IF NOT EXISTS calendar_account_id BIGINT REFERENCES crm_mail_accounts(id) ON DELETE SET NULL,
+			ADD COLUMN IF NOT EXISTS calendar_event_id TEXT NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS calendar_link TEXT NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS meet_link TEXT NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS calendar_status TEXT NOT NULL DEFAULT ''
+				CHECK (calendar_status IN ('', 'synced', 'error', 'cancelled')),
+			ADD COLUMN IF NOT EXISTS calendar_error TEXT NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS calendar_synced_at TIMESTAMPTZ;
+		CREATE INDEX IF NOT EXISTS crm_activities_calendar_idx
+			ON crm_activities(calendar_synced_at NULLS FIRST)
+			WHERE calendar_event_id <> '' AND deleted_at IS NULL;
+
+		UPDATE crm_activities SET
+			kind = 'meeting',
+			title = CASE WHEN title <> '' THEN title
+				WHEN direction = 'inbound' THEN 'Incoming call'
+				WHEN direction = 'outbound' THEN 'Call'
+				ELSE 'Call' END,
+			ends_at = COALESCE(ends_at, CASE WHEN duration_minutes > 0
+				THEN occurred_at + make_interval(mins => duration_minutes) END),
+			updated_at = NOW()
+		WHERE kind = 'call';
+
+		CREATE TABLE IF NOT EXISTS crm_google_contact_sync(
+			account_id BIGINT PRIMARY KEY REFERENCES crm_mail_accounts(id) ON DELETE CASCADE,
+			enabled BOOLEAN NOT NULL DEFAULT FALSE,
+			sync_token TEXT NOT NULL DEFAULT '',
+			last_synced_at TIMESTAMPTZ,
+			last_error TEXT NOT NULL DEFAULT '',
+			added INT NOT NULL DEFAULT 0,
+			linked INT NOT NULL DEFAULT 0,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+
+		CREATE TABLE IF NOT EXISTS crm_google_contact_links(
+			account_id BIGINT NOT NULL REFERENCES crm_mail_accounts(id) ON DELETE CASCADE,
+			resource_name TEXT NOT NULL,
+			contact_id BIGINT NOT NULL REFERENCES crm_contacts(id) ON DELETE CASCADE,
+			etag TEXT NOT NULL DEFAULT '',
+			synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (account_id, resource_name)
+		);
+		CREATE INDEX IF NOT EXISTS crm_google_contact_links_contact_idx ON crm_google_contact_links(contact_id);
+	`); err != nil {
+		return fmt.Errorf("error adding CRM calendar and contacts: %w", err)
+	}
+	return nil
+}

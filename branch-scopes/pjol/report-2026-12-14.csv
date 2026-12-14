@@ -1,0 +1,21 @@
+CONTRACTOR NAME:,PJ O'Leary,,,,,
+SERVICE/TITLE:,,,,,,
+INVOICE DATE:,2026-12-14,,,,,
+SERVICE PERIOD: ,2026-12-07 to 2026-12-14,,,,,
+HOURLY RATE:,,,,,,
+% SFLUV,10.00%,,,,,
+,,,,,,
+DATE,,DESCRIPTION,,HOURS                ( input numbers only),,AMOUNT BILLED
+2026-12-07,,"Last week's record committed and pushed, before noon and carried in; the dev meeting, 12:00-13:00, with last week restated inside it (0.01 measured + 1.00 stated)",,1.01,,0.00
+2026-12-08,,"The CRM demo, 09:00-10:00; this week's record started (0.04 measured + 1.00 stated)",,1.04,,0.00
+2026-12-10,,"Sanchez's work merged in and pjol/supervisor-fix started; the photo gallery for house organization staff with the photo permission, with logos and app renderings as their own sources; the CRM touch-ups - one Google sign-in for Gmail, Calendar and Contacts, calls and meetings made one kind and synced to Google Calendar with invitations to the deal's team, its contacts and any address, people found from every source when writing an email or adding a contact, Google Contacts sync, email threads linked to records and readable by everyone a shared deal reaches, a record's own tabs for emails, meetings, tasks, notes and the timeline, adding from a + in the top bar, icon-only buttons and the organization title's overflow; migration 1.99 and every new query checked on copies of the local data; docs; hours recorded. At the keyboard 11:37-13:59 between sittings (3.556 measured + 2.355 stated)",,5.91,,0.00
+2026-12-11,,"Thursday midday recorded as stated time; the work committed, pushed and opened as app #256 (0.06 measured)",,0.06,,0.00
+2026-12-14,,"A failing paymaster sponsor-key rotation diagnosed from the chain: the bundler still signs with the previous key, so its record has to move before the paymaster switches. Before noon (0.12 measured)",,0.12,,0.00
+,,,,,,0.00
+,,,,,,
+ TOTAL: ,,,,8.14,, $ -
+PAYMENT IN SFLUV,,,,,, $ -
+PAYMENT IN USD,,,,,, $ -
+,,,,,,
+METHOD:,,"3.783h measured from PJ's session-transcript timestamps, commits, checkouts and pull-request actions on GitHub, clustered into sittings on a 30-minute gap, across every SFLUV Claude project's transcripts, checked against PJ's commits, checkouts and pull requests in every SFLUV repo on this machine. 4.355h stated by the contractor: the Dec 7 dev meeting (1.000h), the Dec 8 CRM demo (1.000h) and Dec 10 11:37:53-13:59:11 at the keyboard between sittings (2.355h). 8.138h in all, shown as 8.14. Itemised in branch-scopes/pjol/week-2026-12-07.md, rounds 1-13.",,,,
+WEAKNESSES:,,"4.355h, over half the week, rests on the contractor's word: the two meetings leave no trace, and Dec 10 11:37:53-13:59:11 has nothing in the transcript but a context summary. Three stalls inside Dec 10's evening sitting are under the 30-minute gap and so are counted, though nothing was being done in them: a hung formatter call and waits on the model's service during dropped connections, 0.730h in all. Without them the week is 7.408h. Dec 10 14:21:54-20:33:29, when the machine slept, is not counted. Changes to the paymaster's sponsor made on chain on Dec 13 and Dec 14, outside the session, are not counted, because on-chain transactions are not among this method's sources. Dec 7's first 0.007h falls before noon, after the previous week closed. The week is measured to its end at noon on Dec 14; closing it and committing this report come after and go in the next week.",,,,

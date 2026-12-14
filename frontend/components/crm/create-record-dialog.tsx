@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
-import { AlertTriangle, ChevronDown, Loader2, Plus, X } from "lucide-react"
+import { AlertTriangle, ChevronDown, Link as LinkIcon, Loader2, X } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,9 +20,11 @@ import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
 import { crmErrorMessage, FieldEditor, KindIcon } from "@/components/crm/parts"
 import { RecordPicker, useDebounced } from "@/components/crm/record-picker"
+import { PersonFinder, PersonPhoto, type PersonOption } from "@/components/crm/people-field"
 import { qs, useCrmApi, useCrmKey } from "@/lib/crm/client"
 import {
   kindLabel,
+  PERSON_SOURCE_LABEL,
   recordHref,
   useCrmMeta,
   useCrmWrite,
@@ -72,6 +74,8 @@ export function CreateRecordDialog({
   const [values, setValues] = useState<Record<string, unknown>>({})
   const [links, setLinks] = useState<CrmRecordRef[]>(initialLinks)
   const [more, setMore] = useState(false)
+  // Someone found by name or address, filled in from Google, the directory or the team.
+  const [found, setFound] = useState<PersonOption | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -86,6 +90,7 @@ export function CreateRecordDialog({
     setValues(start)
     setLinks(initialLinks)
     setMore(false)
+    setFound(null)
   }, [open, kind]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fields = useMemo(() => (meta?.fields[kind] ?? []).filter((f) => f.editable && f.key !== "owner_id"), [meta, kind])
@@ -129,6 +134,26 @@ export function CreateRecordDialog({
       updated.stage_id = pipeline?.stages.find((s) => s.outcome === "open")?.id
     }
     setValues(updated)
+  }
+
+  /** Fills the form from a person found by name or address. */
+  const fillFrom = (o: PersonOption) => {
+    setFound(o)
+    if (o.person?.contact_id) return
+    const p = o.person
+    let first = p?.first_name ?? ""
+    let last = p?.last_name ?? ""
+    if (!first && !last && o.name) {
+      const parts = o.name.trim().split(/\s+/)
+      first = parts[0] ?? ""
+      last = parts.slice(1).join(" ")
+    }
+    const next: Record<string, unknown> = { ...values, emails: o.email }
+    if (first) next.first_name = first
+    if (last) next.last_name = last
+    if (p?.phones?.length) next.phones = p.phones.join(", ")
+    if (p?.title) next.job_title = p.title
+    setValues(next)
   }
 
   const submit = async () => {
@@ -180,6 +205,26 @@ export function CreateRecordDialog({
             void submit()
           }}
         >
+          {kind === "contact" && (
+            <div className="space-y-2">
+              <PersonFinder onPick={fillFrom} autoFocus />
+              {found?.person?.contact_id ? (
+                <p className="flex flex-wrap items-center gap-1.5 rounded-lg bg-yellow-50 p-2.5 text-sm text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300">
+                  <AlertTriangle className="h-4 w-4 shrink-0" /> {found.name || found.email} is in the CRM already.
+                  <Link href={recordHref("contact", found.person.contact_id)} className="font-medium underline" onClick={() => onOpenChange(false)}>
+                    Open them
+                  </Link>
+                </p>
+              ) : found ? (
+                <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <PersonPhoto name={found.name || found.email} photo={found.photo} className="h-5 w-5" />
+                  Filled in from {found.source === "typed" ? "the address" : PERSON_SOURCE_LABEL[found.source].toLowerCase()}
+                  {found.person?.organization ? `; works at ${found.person.organization}, which you can link below` : ""}.
+                </p>
+              ) : null}
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">{primary.map(row)}</div>
 
           {rest.length > 0 && (
@@ -216,8 +261,8 @@ export function CreateRecordDialog({
                 exclude={pickedExclude}
                 onPick={(r) => setLinks([...links, r])}
                 trigger={
-                  <Button type="button" variant="outline" size="sm">
-                    <Plus className="mr-1 h-3.5 w-3.5" /> Link a record
+                  <Button type="button" variant="outline" size="icon" className="h-8 w-8" aria-label="Link a record" title="Link a record">
+                    <LinkIcon className="h-3.5 w-3.5" />
                   </Button>
                 }
               />

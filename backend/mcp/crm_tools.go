@@ -21,7 +21,7 @@ import (
 
 const crmInstructions = `Read-only access to one person's SFLUV CRM: their own contacts, organizations and deals, and the ones others have shared with them. Nothing here can change, share, send or delete anything.
 
-Records are "contact", "organization" or "deal". Find them with crm_search, then read one with crm_get_contact, crm_get_organization or crm_get_deal, which include linked records, attached SFLUV items and recent activity. crm_list_activities reads a record's full timeline (notes, calls, meetings, tasks, linked email threads and changes). Deals are prospective and received gifts in the donor pipeline; their amounts are US dollars.`
+Records are "contact", "organization" or "deal". Find them with crm_search, then read one with crm_get_contact, crm_get_organization or crm_get_deal, which include linked records, attached SFLUV items and recent activity. crm_list_activities reads a record's full timeline (notes, meetings and calls, tasks, linked email threads and changes); a meeting has its time, place, agenda and guests with their replies. Deals are prospective and received gifts in the donor pipeline; their amounts are US dollars.`
 
 func newCRMServer(app *handlers.AppService) *server.MCPServer {
 	s := server.NewMCPServer("sfluv-crm-readonly", "0.1.0",
@@ -97,7 +97,7 @@ func newCRMServer(app *handlers.AppService) *server.MCPServer {
 	})
 
 	add(mcp.NewTool("crm_list_activities",
-		mcp.WithDescription("Read a record's timeline, newest first: notes, calls, meetings, tasks, linked email threads (with message text) and changes."),
+		mcp.WithDescription("Read a record's timeline, newest first: notes, meetings (calls are meetings too, with guests and their replies), tasks, linked email threads (with message text) and changes."),
 		readOnly,
 		mcp.WithString("kind", mcp.Required(), mcp.Description("contact, organization or deal.")),
 		mcp.WithNumber("id", mcp.Required(), mcp.Description("The record's id.")),

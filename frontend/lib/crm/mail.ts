@@ -12,6 +12,19 @@ import type { CrmRecordRef } from "@/lib/crm/api"
  * during a warp.
  */
 
+/**
+ * What a Google connection was allowed to use. One sign-in covers them all;
+ * a connection made before Calendar and Contacts were asked for has only
+ * mail until it's connected again.
+ */
+export interface CrmGoogleServices {
+  mail: boolean
+  calendar: boolean
+  contacts: boolean
+  other_contacts: boolean
+  directory: boolean
+}
+
 export interface CrmMailAccount {
   id: number
   email: string
@@ -19,6 +32,14 @@ export interface CrmMailAccount {
   last_error?: string
   last_synced_at?: string
   created_at: string
+  /** Absent from an older server, which only asked for mail. */
+  services?: CrmGoogleServices
+}
+
+/** Whether a connection is missing something one more sign-in would add. */
+export function lacksGoogleServices(account: CrmMailAccount) {
+  const s = account.services
+  return !s || !s.calendar || !s.contacts || !s.other_contacts
 }
 
 export interface CrmMailAccounts {
@@ -168,6 +189,46 @@ export function useCrmMailAccounts(enabled = true) {
   const crm = useCrmApi()
   const key = useCrmKey()
   return useQuery({ queryKey: key("mail", "accounts"), queryFn: () => crm.get<CrmMailAccounts>("/crm/mail/accounts"), enabled })
+}
+
+/** One connection's Google Contacts sync, as its owner sees it. */
+export interface CrmContactSync {
+  account_id: number
+  email: string
+  enabled: boolean
+  last_synced_at?: string
+  last_error?: string
+  /** CRM contacts tied to Google contacts in this account. */
+  linked: number
+}
+
+/** What one pass of a contact sync did. */
+export interface CrmContactSyncResult {
+  added: number
+  linked: number
+  updated: number
+  skipped: number
+}
+
+export function useCrmContactSyncs(enabled = true) {
+  const crm = useCrmApi()
+  const key = useCrmKey()
+  return useQuery({
+    queryKey: key("google", "contact-syncs"),
+    queryFn: () => crm.get<{ accounts: CrmContactSync[] }>("/crm/google/contacts"),
+    enabled,
+  })
+}
+
+/** Which of the person's Google accounts already hold this CRM contact. */
+export function useCrmContactGoogle(contactId: number, enabled = true) {
+  const crm = useCrmApi()
+  const key = useCrmKey()
+  return useQuery({
+    queryKey: key("google", "contact", contactId),
+    queryFn: () => crm.get<{ accounts: number[] }>(`/crm/records/contact/${contactId}/google`),
+    enabled: enabled && contactId > 0,
+  })
 }
 
 /** Unread counts and labels for every account; the inbox picker and folder list. */

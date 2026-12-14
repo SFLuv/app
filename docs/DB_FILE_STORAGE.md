@@ -52,6 +52,26 @@ there is not.
 | `site_files` | `data` | handler | website editor | `GET` by id | PDFs and images for the public website. Public read by id, so an id is the only access control. Referenced by `site_past_event_photos.file_id`. |
 | `site_form_signatures` | `signature_png`, `guardian_signature_png` | handler | website form submission | **never served** | Signature images on signed waivers. Deliberately not readable over HTTP. **Do not move these to a bucket** without deciding what their access model is — they are the one entry here that is evidence rather than content. |
 
+### Read by the photo gallery
+
+The photo gallery (`/photo-gallery`, behind `admin.photos.view`) lists and serves
+these through one route, `GET /photo-gallery/photos/{store}/{id}`:
+
+- `workflow_submission_photos`;
+- `event_photos`, attached ones only;
+- `site_files`: a website event gallery's photos and covers, and the images the
+  site's content and financial documents use;
+- `location_photos` and `location_icons`;
+- `bulletin_post_photos`;
+- `partners.logo_data`;
+- the `organizations.logo` and `affiliates.affiliate_logo` data URLs below.
+
+It resizes them on the fly, so moving any of them to a bucket has to move that
+route's read too. It keeps a small in-memory cache of thumbnails, which needs no
+migration. Nothing a person sends in chat or email is in it: `message_attachments`,
+`event_blast_images` and `crm_email_images` are deliberately left out
+(`backend/structs/photo_gallery.go`).
+
 ### Not file storage, but file-shaped
 
 These hold a URL or a data URI in a `TEXT` column. They do not need a bucket

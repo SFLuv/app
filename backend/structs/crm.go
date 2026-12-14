@@ -339,6 +339,39 @@ type CRMActivity struct {
 	UpdatedAt       time.Time      `json:"updated_at"`
 	// CanEdit is whether the viewer may change or delete it.
 	CanEdit bool `json:"can_edit"`
+	// A meeting's agenda (what its guests see; the body is the CRM's own
+	// notes), its guests, and the calendar event it's on, if any.
+	Agenda    string               `json:"agenda,omitempty"`
+	Attendees []CRMAttendee        `json:"attendees,omitempty"`
+	Calendar  *CRMActivityCalendar `json:"calendar,omitempty"`
+	// CalendarOwner is whose connection the event is on.
+	CalendarOwner string `json:"-"`
+}
+
+// CRMAttendee is someone invited to a meeting: a teammate, a CRM contact or
+// any other address, with their reply once the calendar has one.
+type CRMAttendee struct {
+	Email     string `json:"email"`
+	Name      string `json:"name,omitempty"`
+	Kind      string `json:"kind"` // team | contact | guest
+	UserId    string `json:"user_id,omitempty"`
+	ContactId int64  `json:"contact_id,omitempty"`
+	// Response is Google's: needsAction, accepted, declined or tentative.
+	Response string `json:"response,omitempty"`
+}
+
+// CRMActivityCalendar is the calendar event a meeting was put on.
+type CRMActivityCalendar struct {
+	// AccountEmail is the calendar it's on.
+	AccountEmail string `json:"account_email,omitempty"`
+	// Mine is whether that's one of the viewer's own connections, which is
+	// what lets their changes reach it.
+	Mine      bool       `json:"mine"`
+	EventLink string     `json:"event_link,omitempty"`
+	MeetLink  string     `json:"meet_link,omitempty"`
+	Status    string     `json:"status"` // synced | error | cancelled
+	Error     string     `json:"error,omitempty"`
+	SyncedAt  *time.Time `json:"synced_at,omitempty"`
 }
 
 // CRMEvent is something that happened to a record.

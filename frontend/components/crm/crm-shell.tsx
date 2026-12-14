@@ -1,6 +1,7 @@
 "use client"
 
-import { createContext, useContext, type ReactNode } from "react"
+import { createContext, useContext, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
@@ -35,6 +36,21 @@ import { CrmError, useCrmApi, useCrmKey } from "@/lib/crm/client"
 import { cn } from "@/lib/utils"
 import type { CrmAccess, CrmPermissions } from "@/types/crm"
 import { WarpBanner, WarpMenuItem, WarpNotice } from "@/components/crm/warp"
+
+/**
+ * The top bar's spot for a page's own buttons, just before the CRM menu: a
+ * record page puts its "+" there. undefined outside the shell, null until the
+ * spot is on screen.
+ */
+const CrmPageActionsContext = createContext<HTMLElement | null | undefined>(undefined)
+
+/** Puts a page's buttons in the CRM's top bar. */
+export function CrmPageActions({ children }: { children: ReactNode }) {
+  const slot = useContext(CrmPageActionsContext)
+  if (slot === undefined) return <div className="flex items-center gap-2">{children}</div>
+  if (slot === null) return null
+  return createPortal(children, slot)
+}
 
 /**
  * The CRM's frame: its title, its tabs and its menu, around every CRM page.
@@ -77,6 +93,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const { status } = useApp()
   const pathname = usePathname()
   const access = useCrmAccessQuery()
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null)
 
   if (status === "loading" || (status === "authenticated" && access.isPending)) {
     return (
@@ -127,55 +144,60 @@ export function CrmShell({ children }: { children: ReactNode }) {
 
   return (
     <CrmAccessContext.Provider value={access.data}>
-      <div className={cn("flex flex-col", fill && "h-full min-h-0")}>
-        <PageHeader
-          title="CRM"
-          tabs={
-            <PageTabLinks
-              label="CRM sections"
-              tabs={tabs.map((tab) => ({ href: tab.href, label: tab.label, icon: tab.icon, active: isActive(tab.href, tab.exact) }))}
-            />
-          }
-          actions={
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant={inMenu ? "default" : "outline"}
-                  size="icon"
-                  aria-label={inMenu ? "More CRM options (you are in one)" : "More CRM options"}
-                >
-                  <EllipsisVertical className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                {can.import && (
-                  <DropdownMenuItem asChild>
-                    <Link href="/crm/import">
-                      <Upload /> Import from CSV
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem asChild>
-                  <Link href="/crm/settings">
-                    <Settings /> Settings
-                  </Link>
-                </DropdownMenuItem>
-                {can.admin && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <WarpMenuItem />
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          }
-        />
-        <div className={cn("container mx-auto flex flex-col gap-6", fill && "min-h-0 flex-1")}>
-          <WarpBanner />
-          <WarpNotice />
-          {children}
+      <CrmPageActionsContext.Provider value={actionSlot}>
+        <div className={cn("flex flex-col", fill && "h-full min-h-0")}>
+          <PageHeader
+            title="CRM"
+            tabs={
+              <PageTabLinks
+                label="CRM sections"
+                tabs={tabs.map((tab) => ({ href: tab.href, label: tab.label, icon: tab.icon, active: isActive(tab.href, tab.exact) }))}
+              />
+            }
+            actions={
+              <>
+                <div ref={setActionSlot} className="flex items-center gap-2 empty:hidden" />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant={inMenu ? "default" : "outline"}
+                      size="icon"
+                      aria-label={inMenu ? "More CRM options (you are in one)" : "More CRM options"}
+                    >
+                      <EllipsisVertical className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    {can.import && (
+                      <DropdownMenuItem asChild>
+                        <Link href="/crm/import">
+                          <Upload /> Import from CSV
+                        </Link>
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem asChild>
+                      <Link href="/crm/settings">
+                        <Settings /> Settings
+                      </Link>
+                    </DropdownMenuItem>
+                    {can.admin && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <WarpMenuItem />
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            }
+          />
+          <div className={cn("container mx-auto flex flex-col gap-6", fill && "min-h-0 flex-1")}>
+            <WarpBanner />
+            <WarpNotice />
+            {children}
+          </div>
         </div>
-      </div>
+      </CrmPageActionsContext.Provider>
     </CrmAccessContext.Provider>
   )
 }

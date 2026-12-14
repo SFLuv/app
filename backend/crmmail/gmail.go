@@ -79,6 +79,9 @@ func (c *Client) do(ctx context.Context, method, endpoint string, body io.Reader
 		if res.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(e.Error.Message), "rate") {
 			return ErrRateLimited
 		}
+		if res.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(e.Error.Message), "insufficient authentication scopes") {
+			return ErrMissingScope
+		}
 		return &APIError{Status: res.StatusCode, Message: e.Error.Message}
 	}
 	if out == nil || len(data) == 0 {
@@ -105,6 +108,24 @@ func (c *Client) post(ctx context.Context, path string, body any, out any) error
 		return err
 	}
 	return c.do(ctx, http.MethodPost, endpoints.gmail+path, bytes.NewReader(encoded), "application/json", out)
+}
+
+// call reaches another Google API (Calendar, People) with the same token
+// and the same error handling. base is one of the fixed endpoints; only the
+// path and query vary.
+func (c *Client) call(ctx context.Context, method, base, path string, q url.Values, body any, out any) error {
+	endpoint := base + path
+	if len(q) > 0 {
+		endpoint += "?" + q.Encode()
+	}
+	if body == nil {
+		return c.do(ctx, method, endpoint, nil, "", out)
+	}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return c.do(ctx, method, endpoint, bytes.NewReader(encoded), "application/json", out)
 }
 
 func idPath(id string) string { return url.PathEscape(id) }
