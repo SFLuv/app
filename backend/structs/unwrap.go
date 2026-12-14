@@ -23,10 +23,10 @@ type UnwrapEligibilityResponse struct {
 	MinimumFollowupAmountWei string     `json:"minimum_followup_amount_wei"`
 }
 
-// UnwrapRecordRequest is what the web client reports after withdrawTo is
-// submitted. WalletAddress alone still works (it only stamps last_unwrap_at);
-// the rest is what turns the call into a ledger row that can be followed to
-// the bank.
+// UnwrapRecordRequest is what the web client reports once an unwrap's USDC has
+// been sent to the liquidation address. TxHash is that deposit's hash.
+// WalletAddress alone still works (it only stamps last_unwrap_at); the rest is
+// what turns the call into a ledger row that can be followed to the bank.
 type UnwrapRecordRequest struct {
 	WalletAddress      string  `json:"wallet_address"`
 	TxHash             string  `json:"tx_hash,omitempty"`

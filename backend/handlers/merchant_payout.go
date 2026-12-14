@@ -20,12 +20,13 @@ import (
 
 // Merchant bank payouts.
 //
-// A merchant's SFLUV leaves the system in one move: the location's own wallet
-// calls withdrawTo on the token, which burns SFLUV and sends the backing USDC
-// to a Bridge liquidation address. Bridge drains that address to the
-// merchant's bank. Everything in this file is the bookkeeping around that
-// move — who the merchant is to Bridge, which bank, which address per
-// location, and what became of each unwrap — and none of it touches funds.
+// A merchant's SFLUV leaves the system in two moves, both made by the
+// location's own wallet. withdrawTo on the token burns the SFLUV and pays the
+// backing USDC into that wallet, and a USDC transfer then sends it to a Bridge
+// liquidation address. Bridge drains that address to the merchant's bank.
+// Everything in this file is the bookkeeping around those moves — who the
+// merchant is to Bridge, which bank, which address per location, and what
+// became of each unwrap — and none of it touches funds.
 //
 // The one thing a merchant can get wrong with money is the destination, so
 // merchants never type one. Bridge issues the address, we store it, the
