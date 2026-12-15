@@ -47,6 +47,10 @@ type Account struct {
 	Address string `json:"address,omitempty"`
 	// AddressEnv names an environment variable holding the address.
 	AddressEnv string `json:"address_env,omitempty"`
+	// AddressSource, when "paymaster_sponsor", reads the address from the
+	// paymaster contract's sponsor() on every sweep. Address, if set, is then
+	// only the fallback for when that read fails.
+	AddressSource string `json:"address_source,omitempty"`
 	// MinCelo is the floor. Below this the account is topped up.
 	MinCelo float64 `json:"min_celo"`
 	// TopUpToCelo is the balance to bring it back to. It is a target, not an
@@ -184,6 +188,21 @@ func LoadConfig(path string) Config {
 		account.resolved = strings.TrimSpace(account.Address)
 		if account.resolved == "" && account.AddressEnv != "" {
 			account.resolved = strings.TrimSpace(os.Getenv(account.AddressEnv))
+		}
+		switch account.AddressSource {
+		case "":
+		case AddressSourcePaymasterSponsor:
+			// Located at sweep time from the paymaster, so a missing
+			// fallback address is not a reason to drop it.
+			if account.TopUpToCelo < account.MinCelo {
+				account.TopUpToCelo = account.MinCelo
+			}
+			kept = append(kept, account)
+			continue
+		default:
+			cfg.skipped = append(cfg.skipped, fmt.Sprintf("%s (unknown address_source %q)",
+				orBlank(account.Name), account.AddressSource))
+			continue
 		}
 		if account.resolved == "" {
 			// An account we cannot locate is dropped rather than guessed at —

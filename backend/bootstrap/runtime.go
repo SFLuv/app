@@ -396,6 +396,13 @@ func NewServerHandler(ctx context.Context, pools *DBPools, appLogger *logger.Log
 	// email when the faucet itself needs a person. Reads balances and alerts
 	// even when automatic transfers are switched off.
 	fundingSvc := handlers.NewFundingService(botClient, appLogger, notificationSvc)
+	// The gas-paying sponsor is Citizen Wallet's and they rotate it, so it is
+	// read from the paymaster rather than trusted from the config file.
+	if resolve, err := handlers.PaymasterSponsorResolver(clientConfig); err != nil {
+		appLogger.Logf("funding: paymaster sponsor lookup unavailable (%s); using the configured address", err)
+	} else {
+		fundingSvc.SetSponsorResolver(resolve)
+	}
 	s.SetFundingService(fundingSvc)
 	a := handlers.NewAppService(appDb, appLogger, payouts, w9Provider, clientConfig)
 	a.SetBotService(s)

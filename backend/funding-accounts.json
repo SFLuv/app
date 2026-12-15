@@ -55,13 +55,14 @@
   "accounts": [
     {
       "name": "Paymaster sponsor",
-      "address": "0x4e346660F66a21c34B5099Ada74cC34d91C4886e",
+      "address_source": "paymaster_sponsor",
+      "address": "0x456d7e7C88D6eA91E6c278fD98EDe0A8436189e3",
       "priority": 1,
       "needs_gas": true,
       "min_celo": 5.0,
       "top_up_to_celo": 6.0,
       "auto_top_up": true,
-      "notes": "The only account that needs CELO once our own wallets are sponsored, and the only one a person has to top up. First in line, always. Pays gas for every sponsored user transaction, so customer payments to merchants all stop together when it is empty - this is the account whose exhaustion stopped payments with no warning. It is the paymaster contract's sponsor() and belongs to Citizen Wallet, not us: we cannot sign for it, but it is an EOA and anyone may fund it. At roughly 0.03 CELO a transaction, the 1 CELO floor is about thirty transactions of warning and the 6 CELO target about two hundred."
+      "notes": "Its address is read from the paymaster contract's sponsor() on every sweep, because Citizen Wallet rotates it (0x4e34…886e was replaced by 0x456d…89e3 on 2026-12-15); the address above is only the fallback when that read fails. The only account that needs CELO once our own wallets are sponsored, and the only one a person has to top up. First in line, always. Pays gas for every sponsored user transaction, so customer payments to merchants all stop together when it is empty - this is the account whose exhaustion stopped payments with no warning. It is the paymaster contract's sponsor() and belongs to Citizen Wallet, not us: we cannot sign for it, but it is an EOA and anyone may fund it. At roughly 0.03 CELO a transaction, the 1 CELO floor is about thirty transactions of warning and the 6 CELO target about two hundred."
     },
     {
       "name": "Redeemer admin",
