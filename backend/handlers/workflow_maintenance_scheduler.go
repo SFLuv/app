@@ -81,16 +81,28 @@ func (s *WorkflowMaintenanceScheduler) RunOnce(ctx context.Context) {
 		return
 	}
 
-	s.backfillClaimedRoleStepAssignments(ctx)
-	s.app.runWorkflowAvailabilityMaintenance("scheduled workflow maintenance")
-	s.resolveUnconfirmedPayouts(ctx)
-	s.reconcileUnsettledPayouts(ctx)
-	s.finalizeSettledWorkflows(ctx)
-	s.finalizeElapsedPartialWorkflows(ctx)
-	s.expireUnclaimedWorkflows(ctx)
-	s.pruneResolvedNotificationReads(ctx)
-	s.runVolunteerMaintenance(ctx)
-	s.runTaxMaintenance(ctx)
+	// Each step finishes once it has started, whatever happens to ctx. Checking
+	// between them is what lets a shutdown wait for one step and not for ten.
+	for _, step := range []func(context.Context){
+		s.settleKeyRotations,
+		s.backfillClaimedRoleStepAssignments,
+		func(context.Context) {
+			s.app.runWorkflowAvailabilityMaintenance("scheduled workflow maintenance")
+		},
+		s.resolveUnconfirmedPayouts,
+		s.reconcileUnsettledPayouts,
+		s.finalizeSettledWorkflows,
+		s.finalizeElapsedPartialWorkflows,
+		s.expireUnclaimedWorkflows,
+		s.pruneResolvedNotificationReads,
+		s.runVolunteerMaintenance,
+		s.runTaxMaintenance,
+	} {
+		if ctx.Err() != nil {
+			return
+		}
+		step(ctx)
+	}
 }
 
 // runTaxMaintenance is the half of the W9 system that is driven by time rather
@@ -138,6 +150,16 @@ func (s *WorkflowMaintenanceScheduler) pruneResolvedNotificationReads(parent con
 	if _, err := s.app.db.PruneResolvedImproverNotificationReads(ctx); err != nil {
 		s.app.logger.Logf("error pruning resolved improver notification reads: %s", err)
 	}
+}
+
+// settleKeyRotations finishes key rotations that landed after we stopped
+// watching. First in the pass: until one is settled, nothing that account signs
+// is accepted, payouts included.
+func (s *WorkflowMaintenanceScheduler) settleKeyRotations(parent context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), workflowMaintenanceTimeout)
+	defer cancel()
+
+	s.app.protocolSvc.SettleRotations(ctx)
 }
 
 // resolveUnconfirmedPayouts settles faucet payouts whose confirmation was
