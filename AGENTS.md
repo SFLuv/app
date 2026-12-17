@@ -12,6 +12,7 @@ SFLUV is a local currency platform using a wrapped HONEY token on Berachain. Thi
 ```bash
 cd backend && go run ./cmd/init                     # Run DB init / migrations only
 cd backend && go run ./cmd/server                   # Run the backend server
+cd backend && go run ./cmd/mockdata                 # Fill empty local databases with mock data (dev-up does this)
 ```
 Backend env: `backend/.env` — requires `DB_USER`, `DB_PASSWORD`, `DB_URL` (for app, bot, and ponder DBs), `PRIVY_APP_ID`, `PRIVY_VKEY`, `RPC_URL`, `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `PONDER_SERVER_BASE_URL`, `PONDER_KEY`.
 
@@ -50,6 +51,7 @@ Frontend uses Privy (`usePrivy`, `getAccessToken()`) to get a JWT Bearer token. 
 backend/
   cmd/server/      — server startup and service wiring
   cmd/init/        — DB init / migration entrypoint
+  cmd/mockdata/    — invented data for local databases
   bootstrap/       — shared startup helpers for env, DB pools, logger, wiring
   db/              — all DB query logic (app.go, app_workflow.go, bot.go, etc.)
   handlers/        — HTTP handlers grouped by role (app.go, app_workflow.go, bot.go)
@@ -223,6 +225,10 @@ existing numbers, so an earlier figure is never silently restated.
 ## Testing
 
 Testing is **human-in-the-loop**: boot the stack with `./scripts/dev-up/dev-up.sh`, use the product, fix what the human reports. There is no automated test suite and none should be added — no unit-test scaffolding, no e2e harness. See `TESTING.md` for the process and `scripts/MAINTENANCE.md` for the convenience-script rules. A few pre-existing `go test` files remain in the backend; they are not part of the process and are not a gate.
+
+Local data is **made up**: `backend/cmd/mockdata` invents everyone in it, and dev-up builds it. Never copy production
+data, or anything from a real person, onto a development machine or into that command. When a feature needs data to be
+seen, add some there.
 
 ## Additional Systems
 
