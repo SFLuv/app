@@ -220,7 +220,7 @@ Frontend uses Permissionless SDK (`frontend/lib/paymaster/`) for smart accounts 
 `BotService` (faucet events, QR code redemptions) and `AffiliatScheduler` are initialized in `main.go` and run as goroutines. Logging via `backend/logger/logger.go`.
 
 ### Middleware Guards
-In `router.go`: `withAuth()`, `withAdmin()`, `withProposer()`, `withImprover()`, `withVoter()`, `withIssuer()`, `withAffiliate()`. Admin users bypass all role checks. Admin endpoints also accept an `X-Admin-Key` header for scripted calls.
+In `router.go`: `withAuth()`, `withAdmin()`, `withProposer()`, `withImprover()`, `withVoter()`, `withIssuer()`, `withAffiliate()`. Admin users bypass all role checks. In local development admin endpoints also accept an `X-Admin-Key` header for scripted calls; production refuses it (`handlers/admin_key.go`).
 
 ## Remaining Work Items
 - Workflow step payout pipeline (faucet settlement → `paid_out` transitions)

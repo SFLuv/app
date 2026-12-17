@@ -291,7 +291,7 @@ func (a *AppService) sendBulletinReportAlert(alert bulletinReportAlert) {
 //
 // There is deliberately no admin-panel page for reports. They are handled from
 // the support inbox. These two admin endpoints are for tooling (withAdmin
-// accepts X-Admin-Key for scripts).
+// accepts X-Admin-Key for local scripts, never in production).
 
 // AdminListBulletinReports lists every target with open reports, oldest first,
 // with the reported content and the person's history.

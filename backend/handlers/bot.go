@@ -104,8 +104,9 @@ func (s *BotService) chainID() int64 {
 func EnsureLogin(w http.ResponseWriter, r *http.Request) bool {
 	adminKey := os.Getenv("ADMIN_KEY")
 	header := r.Header[http.CanonicalHeaderKey("X-API-KEY")]
-	// An unset ADMIN_KEY must refuse, not match an empty header.
-	if adminKey == "" || len(header) == 0 {
+	// An unset ADMIN_KEY must refuse, not match an empty header. Production
+	// refuses too, as AdminKeyAccepted does (admin_key.go).
+	if adminKey == "" || len(header) == 0 || strings.EqualFold(strings.TrimSpace(os.Getenv("IN_PRODUCTION")), "true") {
 		w.WriteHeader(http.StatusUnauthorized)
 		return false
 	}
