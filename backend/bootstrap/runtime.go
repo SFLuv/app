@@ -297,7 +297,15 @@ func nextDeletedAccountPurgeRun(now time.Time) time.Time {
 	return nextMidnightUTC
 }
 
-func NewServerHandler(ctx context.Context, pools *DBPools, appLogger *logger.LogCloser) (http.Handler, error) {
+// Server is the wired backend.
+type Server struct {
+	Handler http.Handler
+	// DrainPayouts waits for payouts running outside a request, once requests
+	// have stopped. See handlers.PayoutService.Drain.
+	DrainPayouts func(context.Context) error
+}
+
+func NewServer(ctx context.Context, pools *DBPools, appLogger *logger.LogCloser) (*Server, error) {
 	if pools == nil || pools.Bot == nil || pools.App == nil || pools.Ponder == nil {
 		return nil, fmt.Errorf("bot, app, and ponder db pools are required")
 	}
@@ -461,6 +469,12 @@ func NewServerHandler(ctx context.Context, pools *DBPools, appLogger *logger.Log
 	// for a restart.
 	WireProtocolPanel(ctx, protocolSvc, botClient, redeemer, appLogger)
 
+	// Where payouts and redeemer grants go is this process's own routing, not a
+	// background job, so it does not wait for the jobs lock. The process being
+	// replaced holds that until it has finished its payouts, and everyone who
+	// scanned a code here in the meantime would have been refused.
+	AttachProtocolAccounts(ctx, protocolSvc, botClient, redeemer, appLogger)
+
 	// Bridge is the off-ramp behind merchant bank payouts. Without a key the
 	// client is disabled and every payout route answers "not available yet";
 	// the rest of the server is unaffected. Sandbox unless told otherwise, for
@@ -589,7 +603,10 @@ func NewServerHandler(ctx context.Context, pools *DBPools, appLogger *logger.Log
 	realtimeHub := realtime.NewHub()
 	a.BuildRealtimeServer(realtimeHub, !isProductionEnv())
 
-	return withHealthz(router.New(s, a, p, mcpService.RegisterRoutes), jobsLeader, realtimeHub), nil
+	return &Server{
+		Handler:      withHealthz(router.New(s, a, p, mcpService.RegisterRoutes), jobsLeader, realtimeHub),
+		DrainPayouts: payouts.Drain,
+	}, nil
 }
 
 // isProductionEnv mirrors the router's own check, used here only to decide

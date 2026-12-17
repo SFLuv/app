@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SFLuv/app/backend/bot"
 	"github.com/SFLuv/app/backend/db"
 	"github.com/SFLuv/app/backend/structs"
 	"github.com/SFLuv/app/backend/w9provider"
@@ -354,14 +355,22 @@ func timePtr(t time.Time) *time.Time {
 	return &t
 }
 
-// ReleaseEscrowForUserYear pays out everything being held for a person, and
-// turns anything that already lapsed into an admin back-pay claim.
+// ReleaseEscrowForUserYear pays out everything being held for a person, for the
+// year and any before it, and puts the bounties refused in the meantime back in
+// line.
 //
 // Reached from four directions — a vendor webhook, the poller, an admin
 // override, and boot-time repair — so it must be safe to call repeatedly. It is:
 // claiming rows is a state transition, and a second caller finds nothing left
 // to claim.
 func (p *PayoutService) ReleaseEscrowForUserYear(ctx context.Context, userID string, taxYear int) (released int, backPayRequested int64, err error) {
+	ctx, end, ok := p.begin(ctx)
+	if !ok {
+		// Still held, and the process taking over releases it.
+		return 0, 0, ErrPayoutsStopping
+	}
+	defer end()
+
 	claimed, err := p.appDb.ClaimEscrowedPayoutsForRelease(ctx, userID, taxYear,
 		[]string{db.PayoutStateEscrowed})
 	if err != nil {
@@ -370,30 +379,10 @@ func (p *PayoutService) ReleaseEscrowForUserYear(ctx context.Context, userID str
 
 	var releasedTotal = big.NewInt(0)
 	for _, row := range claimed {
-		amount, ok := new(big.Int).SetString(row.AmountBase, 10)
-		if !ok || amount.Sign() <= 0 {
-			_ = p.appDb.ReturnPayoutToEscrow(ctx, row.ID, db.PayoutStateEscrowed, "unreadable amount")
-			continue
+		if amount, ok := p.releaseClaimedPayout(ctx, row); ok {
+			releasedTotal.Add(releasedTotal, amount)
+			released++
 		}
-
-		txHash, transferErr := p.transfer(ctx, row.ID, row.RecipientAddress, amount)
-		if transferErr != nil {
-			// Insufficient faucet balance is the expected failure here. The row
-			// goes back to escrowed and the next sweep retries it; the money is
-			// never lost, only delayed.
-			_ = p.appDb.ReturnPayoutToEscrow(ctx, row.ID, db.PayoutStateEscrowed, transferErr.Error())
-			if p.logger != nil {
-				p.logger.Logf("w9: could not release payout %d for %s: %s", row.ID, userID, transferErr)
-			}
-			continue
-		}
-
-		if err := p.appDb.MarkPayoutPaid(ctx, row.ID, txHash, time.Now().UTC().Year()); err != nil {
-			return released, 0, err
-		}
-		p.settleSource(ctx, row)
-		releasedTotal.Add(releasedTotal, amount)
-		released++
 	}
 
 	// The warnings existed to get the form filed. It is filed, so they go —
@@ -405,7 +394,83 @@ func (p *PayoutService) ReleaseEscrowForUserYear(ctx context.Context, userID str
 	if p.notify != nil && released > 0 {
 		p.notify.pushW9EscrowReleased(ctx, userID, taxYear, releasedTotal, 0)
 	}
+	p.requeueRefusedBounties(ctx, userID)
 	return released, 0, nil
+}
+
+// releaseClaimedPayout sends one held payout. ok is false when it did not
+// certainly go out, whatever the reason.
+func (p *PayoutService) releaseClaimedPayout(ctx context.Context, row *structs.PayoutLedgerRow) (amount *big.Int, ok bool) {
+	logf := func(format string, args ...any) {
+		if p.logger != nil {
+			p.logger.Logf(format, args...)
+		}
+	}
+
+	amount, readable := new(big.Int).SetString(row.AmountBase, 10)
+	txHash, transferErr := "", error(nil)
+	if !readable || amount.Sign() <= 0 {
+		transferErr = fmt.Errorf("unreadable amount %q", row.AmountBase)
+	} else {
+		txHash, transferErr = p.transfer(ctx, row.ID, row.RecipientAddress, amount)
+	}
+
+	ctx, cancel := bookkeepingContext(ctx)
+	defer cancel()
+
+	if transferErr != nil && !bot.ShouldRevertRedemption(transferErr) {
+		// Submitted, outcome unknown. Back in escrow the next pass would send it
+		// again, and the first may still land. The confirmation sweep asks the
+		// chain, then marks it paid or returns it to escrow.
+		if err := p.appDb.MarkReleaseUnconfirmed(ctx, row.ID, transferErr.Error()); err != nil {
+			logf("w9: the release of payout %d is unconfirmed and could not be marked so: %s", row.ID, err)
+		}
+		logf("w9: payout %d for %s was released but not confirmed: %s", row.ID, row.UserID, transferErr)
+		return nil, false
+	}
+	if transferErr != nil {
+		// Nothing went out. Insufficient faucet balance is the expected failure
+		// here. The row goes back to escrow and the next sweep retries it; the
+		// money is never lost, only delayed.
+		if err := p.appDb.ReturnPayoutToEscrow(ctx, row.ID, transferErr.Error()); err != nil {
+			logf("w9: payout %d could not be returned to escrow: %s", row.ID, err)
+		}
+		logf("w9: could not release payout %d for %s: %s", row.ID, row.UserID, transferErr)
+		return nil, false
+	}
+
+	if err := p.appDb.MarkPayoutPaid(ctx, row.ID, txHash, time.Now().UTC().Year()); err != nil {
+		// Out, and not recorded as out. It stays 'releasing' with its operation
+		// written down, which is what the confirmation sweep settles it from.
+		logf("w9: payout %d was released as %s but could not be marked paid: %s", row.ID, txHash, err)
+		return nil, false
+	}
+	p.settleSource(ctx, row)
+	return amount, true
+}
+
+// requeueRefusedBounties puts the bounties refused while a form was owed back in
+// line to be paid.
+//
+// A refused redemption code is presented again by the person holding it. A
+// bounty has nobody to do that, and its payout loop leaves it alone once it has
+// failed, so without this it waited for the improver to find the retry button.
+func (p *PayoutService) requeueRefusedBounties(ctx context.Context, userID string) {
+	if p.notify == nil {
+		return
+	}
+	refused, err := p.appDb.ListRefusedWorkflowPayouts(ctx, userID)
+	if err != nil {
+		if p.logger != nil {
+			p.logger.Logf("w9: could not look for refused bounties: %s", err)
+		}
+		return
+	}
+	for _, row := range refused {
+		if err := p.notify.requeueWorkflowPayout(ctx, row); err != nil && p.logger != nil {
+			p.logger.Logf("w9: could not put refused payout %d back in line: %s", row.ID, err)
+		}
+	}
 }
 
 // settleSource closes the record the payout came from, now that the money has

@@ -21,8 +21,9 @@ const webhookBodyLimit = 64 << 10
 //
 // Detached from the request context on purpose: we answer in milliseconds and
 // the vendor hangs up, but the sync behind it makes an API call and may move
-// money. Tying it to the request would cancel that mid-flight.
-const webhookAckDeadline = 2 * time.Minute
+// money. Tying it to the request would cancel that mid-flight. Long enough for a
+// transfer to wait its turn in the faucet queue, go out and be seen.
+const webhookAckDeadline = 10 * time.Minute
 
 // tbWebhookPayload is the little we take from the body.
 //
