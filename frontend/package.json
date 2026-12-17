@@ -13,7 +13,7 @@
   "dependencies": {
     "@citizenwallet/sdk": "^2.0.115",
     "@googlemaps/markerclusterer": "^2.6.2",
-    "@hookform/resolvers": "^3.10.0",
+    "@hookform/resolvers": "^5.9.2",
     "@hpke/chacha20poly1305": "^1.7.0",
     "@hpke/core": "^1.7.3",
     "@oleary-labs/signet-sdk": "^0.4.0",
@@ -79,7 +79,7 @@
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^0.9.9",
     "viem": "^2.33.3",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/google.maps": "^3.58.1",
@@ -126,6 +126,7 @@
       "@walletconnect/jsonrpc-ws-connection>ws": "7.5.14",
       "@privy-io/react-auth>@walletconnect/ethereum-provider": "2.23.0",
       "@walletconnect/ethereum-provider>@reown/appkit": "1.8.14",
+      "@reown/appkit-wallet>zod": "4.6.7",
       "yaml": "2.8.3"
     }
   }
