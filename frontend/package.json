@@ -119,9 +119,13 @@
       "preact": "10.28.2",
       "rpc-websockets>ws": "8.23.0",
       "@solana/rpc-subscriptions-channel-websocket>ws": "8.23.0",
+      "semver@^7": "7.8.6",
       "source-map-js": "1.2.2",
+      "ts-node>diff": "4.0.4",
       "viem>ws": "8.23.0",
       "@walletconnect/jsonrpc-ws-connection>ws": "7.5.14",
+      "@privy-io/react-auth>@walletconnect/ethereum-provider": "2.23.0",
+      "@walletconnect/ethereum-provider>@reown/appkit": "1.8.14",
       "yaml": "2.8.3"
     }
   }
