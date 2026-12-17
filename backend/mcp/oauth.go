@@ -205,14 +205,27 @@ func (o *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	redirectURI := strings.TrimSpace(q.Get("redirect_uri"))
 	state := q.Get("state")
+	clientID := strings.TrimSpace(q.Get("client_id"))
+
+	// The redirect_uri must belong to the registered client, and that is settled
+	// before anything else: every error below goes back to that address, so an
+	// unregistered one is answered here instead.
+	ok, err := o.store.clientAllowsRedirect(r.Context(), clientID, redirectURI)
+	if err != nil {
+		http.Error(w, "server_error", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "invalid_request: unknown client_id or redirect_uri. Remove this connection from your AI agent and add it again.", http.StatusBadRequest)
+		return
+	}
 
 	if q.Get("response_type") != "code" {
 		redirectOAuthError(w, r, redirectURI, state, "unsupported_response_type")
 		return
 	}
-	clientID := strings.TrimSpace(q.Get("client_id"))
 	codeChallenge := strings.TrimSpace(q.Get("code_challenge"))
-	if clientID == "" || redirectURI == "" || codeChallenge == "" || q.Get("code_challenge_method") != "S256" {
+	if codeChallenge == "" || q.Get("code_challenge_method") != "S256" {
 		redirectOAuthError(w, r, redirectURI, state, "invalid_request")
 		return
 	}
@@ -237,11 +250,6 @@ func (o *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	if resource != "" && resource != wantResource {
 		redirectOAuthError(w, r, redirectURI, state, "invalid_target")
-		return
-	}
-	// redirect_uri must belong to the registered client — blocks open redirects.
-	if ok, err := o.store.clientAllowsRedirect(r.Context(), clientID, redirectURI); err != nil || !ok {
-		redirectOAuthError(w, r, redirectURI, state, "unauthorized_client")
 		return
 	}
 
@@ -270,17 +278,25 @@ func (o *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, dest.String(), http.StatusFound)
 }
 
-// complete is the Privy bridge, called by the frontend authorize page after the
-// admin has logged in. It authenticates the Privy access token, enforces active
-// + admin, consumes the one-time login state, mints an auth code bound to that
-// admin's DID + the client's PKCE challenge, and returns the URL the browser
-// should be redirected to (back to the MCP client with ?code=...).
+// complete is the Privy bridge, called by the frontend authorize page once the
+// person has signed in and pressed Allow. It authenticates the Privy access
+// token, enforces active + admin, consumes the one-time login state, mints an
+// auth code bound to that admin's DID + the client's PKCE challenge, and returns
+// the URL the browser should be redirected to (back to the MCP client with
+// ?code=...).
 func (o *oauthServer) complete(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		LoginState string `json:"login_state"`
+		// Approved is the person's own answer on the sign-in page, after it has
+		// told them what is asking. Being signed in is not an answer.
+		Approved bool `json:"approved"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil || strings.TrimSpace(body.LoginState) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		return
+	}
+	if !body.Approved {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "approval_required"})
 		return
 	}
 
@@ -334,20 +350,30 @@ func (o *oauthServer) complete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"redirect_url": redirect.String()})
 }
 
-// loginInfo tells the sign-in page whether a pending sign-in is for the admin
-// reports or the CRM. It reveals nothing else, and the state stays unused.
+// loginInfo tells the sign-in page what it is asking someone to allow: whether
+// the connection is for the admin reports or the CRM, the name the agent gave
+// itself, and the host the access would be sent to. The state stays unused.
 func (o *oauthServer) loginInfo(w http.ResponseWriter, r *http.Request) {
 	state := strings.TrimSpace(r.URL.Query().Get("login_state"))
 	if state == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
 		return
 	}
-	scope, err := o.store.peekLoginScope(r.Context(), state)
+	pending, err := o.store.peekLogin(r.Context(), state)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "expired_login"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"audience": audienceOfScope(scope)})
+	redirect, err := url.Parse(pending.RedirectURI)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_redirect"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"audience":      audienceOfScope(pending.Scope),
+		"client_name":   pending.ClientName,
+		"redirect_host": redirect.Hostname(),
+	})
 }
 
 // token exchanges an authorization code (with PKCE) or a refresh token for a
