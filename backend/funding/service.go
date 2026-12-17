@@ -209,6 +209,11 @@ type Service struct {
 	protocol ProtocolState
 
 	mu sync.Mutex
+	// sponsorResolver reads the paymaster's current sponsor, for accounts
+	// whose address_source is paymaster_sponsor. lastSponsor is the last
+	// answer, kept so a rotation is logged once rather than every sweep.
+	sponsorResolver SponsorResolver
+	lastSponsor     string
 	// lastAlert throttles the low-faucet email. The condition persists until
 	// someone funds the faucet, and mailing every sweep would train people to
 	// ignore it.
@@ -337,14 +342,17 @@ func (s *Service) Balances(ctx context.Context) Snapshot {
 	}
 
 	for _, account := range s.cfg.Accounts {
+		address, addressErr := s.accountAddress(ctx, account)
 		entry := AccountBalance{
 			Name:        account.Name,
-			Address:     account.ResolvedAddress(),
+			Address:     address,
 			MinCelo:     account.MinCelo,
 			TopUpToCelo: account.TopUpToCelo,
 			AutoTopUp:   account.AutoTopUp,
 		}
-		if s.chain == nil {
+		if addressErr != "" {
+			entry.Error = addressErr
+		} else if s.chain == nil {
 			entry.Error = "no chain client"
 		} else if wei, err := s.chain.NativeBalance(ctx, entry.Address); err != nil {
 			entry.Error = err.Error()
