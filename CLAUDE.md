@@ -34,7 +34,7 @@ npm run dev   # Start dev indexer
 ## Architecture
 
 ### Services
-- **Backend** — Go 1.24, chi router, PostgreSQL (pgx), JWT auth via Privy
+- **Backend** — Go 1.26, chi router, PostgreSQL (pgx), JWT auth via Privy
 - **Frontend** — Next.js 15 / React 19, Tailwind, Radix UI, Privy for wallet/auth
 - **Ponder** — TypeScript blockchain indexer (Berachain ERC20 events → DB + webhook)
 
@@ -137,6 +137,12 @@ Workflows with recurrence (`daily`/`weekly`/`monthly`) share a `series_id`. A ne
 
 ### Email Notifications
 Mailgun is used for all transactional email. Styled HTML templates are constructed in Go handlers. Follow existing patterns in `backend/handlers/app.go` and `backend/handlers/app_workflow.go` for email template style.
+
+### Updating Dependencies
+Every repository has a `.github/dependabot.yml`: one monthly pull request of minor and patch updates, and security fixes
+as they come out. `docs/DEPENDENCIES.md` has the routine (what's checked weekly, monthly and quarterly, how long a fix may
+take, and how to check an update), and `scripts/dependency-alerts` lists what's open and when it's due. Major versions are
+planned work, not part of the monthly update. The indexer takes dependency-only updates, and only for security.
 
 ### Scope Documents
 Work is recorded **by week, not by branch**: one file per person per week, at
