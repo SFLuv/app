@@ -99,6 +99,86 @@ func (a *AppDB) AddWallet(ctx context.Context, wallet *structs.Wallet) (int, err
 	return id, nil
 }
 
+// FindActiveWallet is the id of the same wallet already on this account.
+func (a *AppDB) FindActiveWallet(ctx context.Context, wallet *structs.Wallet) (int, bool, error) {
+	var id int
+	err := a.db.QueryRow(ctx, `
+		SELECT id FROM wallets
+		WHERE owner = $1 AND active = TRUE AND is_eoa = $2
+		AND LOWER(eoa_address) = LOWER($3)
+		AND smart_index IS NOT DISTINCT FROM $4
+		ORDER BY id ASC
+		LIMIT 1;
+	`, wallet.Owner, wallet.IsEoa, wallet.EoaAddress, wallet.SmartIndex).Scan(&id)
+	if err == pgx.ErrNoRows {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("error looking for an existing wallet: %w", err)
+	}
+	return id, true, nil
+}
+
+// walletHeldByOthersClause matches active wallets of anyone but $1 that carry
+// any of the lowercase addresses in $2, in either column.
+const walletHeldByOthersClause = `
+		active = TRUE AND owner <> $1
+		AND (LOWER(eoa_address) = ANY($2) OR LOWER(COALESCE(smart_address, '')) = ANY($2))`
+
+func lowerAddresses(addresses []string) []string {
+	out := make([]string, 0, len(addresses))
+	for _, address := range addresses {
+		if address = strings.ToLower(strings.TrimSpace(address)); address != "" {
+			out = append(out, address)
+		}
+	}
+	return out
+}
+
+// WalletAddressesHeldByOthers reports whether another account has any of these
+// addresses.
+func (a *AppDB) WalletAddressesHeldByOthers(ctx context.Context, owner string, addresses []string) (bool, error) {
+	var held bool
+	if err := a.db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM wallets WHERE`+walletHeldByOthersClause+`);`,
+		owner, lowerAddresses(addresses)).Scan(&held); err != nil {
+		return false, fmt.Errorf("error checking who holds a wallet address: %w", err)
+	}
+	return held, nil
+}
+
+// ReleasedWallet is a wallet retired because its address is somebody else's.
+type ReleasedWallet struct {
+	ID    int
+	Owner string
+}
+
+// ReleaseWalletAddresses retires every other account's wallet carrying one of
+// these addresses, once they are known to be owner's. Retired like any other,
+// so the row and the reason stay.
+func (a *AppDB) ReleaseWalletAddresses(ctx context.Context, owner string, addresses []string) ([]ReleasedWallet, error) {
+	rows, err := a.db.Query(ctx,
+		`UPDATE wallets
+		 SET active = FALSE, delete_date = $3, delete_reason = $4
+		 WHERE`+walletHeldByOthersClause+`
+		 RETURNING id, owner;`,
+		owner, lowerAddresses(addresses), time.Now().UTC().Add(accountDeletionGracePeriod), deleteReasonWalletOwnership)
+	if err != nil {
+		return nil, fmt.Errorf("error retiring wallets held by another account: %w", err)
+	}
+	defer rows.Close()
+
+	released := []ReleasedWallet{}
+	for rows.Next() {
+		var row ReleasedWallet
+		if err := rows.Scan(&row.ID, &row.Owner); err != nil {
+			return nil, fmt.Errorf("error scanning a retired wallet: %w", err)
+		}
+		released = append(released, row)
+	}
+	return released, rows.Err()
+}
+
 func (a *AppDB) GetWalletsByUser(ctx context.Context, userId string) ([]*structs.Wallet, error) {
 	rows, err := a.db.Query(ctx, `
 	SELECT
