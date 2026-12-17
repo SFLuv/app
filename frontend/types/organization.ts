@@ -78,14 +78,17 @@ export interface MemberPermissions {
   mode: "inherit" | "custom"
   /** The member's effective capabilities, already resolved by the server. */
   granted: string[]
-  /** SFLuv only; absent for partner organizations. */
+  /**
+   * SFLuv only; absent for partner organizations. The stored set: an admin
+   * holds every administrative permission whatever is stored here.
+   */
   administrative?: string[]
   /** SFLuv only: every CRM permission the member holds, resolved. */
   crm?: string[]
   /**
    * SFLuv only: the CRM permissions stored for them, which is what the CRM
-   * section edits. An admin holds every CRM permission but CRM admin without
-   * any being stored.
+   * section edits. An admin holds every CRM permission, CRM admin included,
+   * whatever is stored here.
    */
   crm_granted?: string[]
 }
@@ -102,7 +105,7 @@ export interface OrganizationPermissionsView {
   crm?: CapabilityGroup
   /** SFLuv's admins and superadmin. */
   can_edit_crm?: boolean
-  /** SFLuv's superadmin only: grants and removes CRM admin. */
+  /** SFLuv's superadmin only: grants and removes CRM admin for a member. */
   can_grant_crm_admin?: boolean
 }
 

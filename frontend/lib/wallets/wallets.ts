@@ -1,7 +1,7 @@
 import { ConnectedWallet, EIP1193Provider } from "@privy-io/react-auth";
 import { BrowserProvider, JsonRpcSigner, Signer, TypedDataDomain, TypedDataField } from "ethers";
 import { toSimpleSmartAccount, ToSimpleSmartAccountReturnType } from "permissionless/accounts";
-import { Address, createPublicClient, createWalletClient, custom, encodeFunctionData, formatUnits, Hex, hexToBytes, parseAbiItem, parseUnits, PublicClient, toEventSelector } from "viem";
+import { Address, createPublicClient, createWalletClient, custom, encodeFunctionData, formatUnits, Hex, hexToBytes, parseAbiItem, parseUnits, PublicClient } from "viem";
 import { entryPoint07Address } from "viem/account-abstraction";
 import { Hash } from "viem";
 import { allowance, approve, balanceOf, decimals, depositFor, hasRole, minterRole, redeemerRole, transfer, underlying, withdrawTo, zapIn } from "../abi";
@@ -11,13 +11,17 @@ import type { UserOpSigner } from "@/lib/signet/signer";
 
 export type WalletType = "smartwallet" | "eoa"
 
-// keccak256("Transfer(address,address,uint256)"), the ERC-20 Transfer topic.
-const transferTopic = toEventSelector("Transfer(address,address,uint256)")
-
 export interface TxState {
   sending: boolean;
   error: string | null;
   hash: string | null;
+}
+
+// CashOutState is an unwrap's outcome. `held` is true when the SFLUV was
+// unwrapped but its USDC hasn't gone on to the bank address, and so may be
+// waiting in the wallet for sendUSDC to finish the payout.
+export interface CashOutState extends TxState {
+  held: boolean;
 }
 
 interface AppWalletOptions {
@@ -415,14 +419,28 @@ export class AppWallet {
     return false
   }
 
-  private _waitForTokenBalanceAtMost = async (token: Address, owner: Address, maxBalance: bigint): Promise<boolean> => {
-    const timeoutMs = 120_000
+  private _waitForTokenBalanceAtMost = async (token: Address, owner: Address, maxBalance: bigint, timeoutMs = 120_000): Promise<boolean> => {
     const intervalMs = 2_000
     const start = Date.now()
 
     while (Date.now() - start < timeoutMs) {
       const currentBalance = await this.getBalanceOf(token, owner)
       if (currentBalance !== null && currentBalance <= maxBalance) {
+        return true
+      }
+      await new Promise((resolve) => setTimeout(resolve, intervalMs))
+    }
+
+    return false
+  }
+
+  private _waitForTokenBalanceAtLeast = async (token: Address, owner: Address, minBalance: bigint, timeoutMs = 90_000): Promise<boolean> => {
+    const intervalMs = 2_000
+    const start = Date.now()
+
+    while (Date.now() - start < timeoutMs) {
+      const currentBalance = await this.getBalanceOf(token, owner)
+      if (currentBalance !== null && currentBalance >= minBalance) {
         return true
       }
       await new Promise((resolve) => setTimeout(resolve, intervalMs))
@@ -812,57 +830,163 @@ export class AppWallet {
     return this._execTx(t.wallet, t.signer, callData)
   }
 
-  // cashOut unwraps `amount` of SFLUV via withdrawTo: the SFLUV is burned and
-  // the backing USDC is sent 1:1 to `to`, a Bridge liquidation address that
-  // settles to the merchant's bank. Called from a location's own wallet, which
-  // holds REDEEMER_ROLE. Gas is sponsored by the paymaster like every other
-  // smart-wallet call; no fee is taken from the amount.
-  cashOut = async (amount: bigint, to: Address): Promise<TxState | null> => {
+  // cashOut unwraps `amount` of SFLUV and sends the USDC to `to`, a Bridge
+  // liquidation address that settles to the merchant's bank. Called from a
+  // location's own wallet, which holds REDEEMER_ROLE. It takes two operations,
+  // both sponsored by the paymaster, and no fee is taken from the amount:
+  //
+  //   1. withdrawTo(this wallet, amount) burns the SFLUV and pays the backing
+  //      USDC 1:1 into this wallet;
+  //   2. a USDC transfer sends it from this wallet on to `to`.
+  //
+  // The second is built only once the first is visible on chain: both are this
+  // wallet's operations, and the second needs the nonce the first consumes.
+  //
+  // Either step can report an error after it actually went through (an answer
+  // lost on the way back, or the bundler's own timeout), so an error is checked
+  // against the wallet's USDC balance before it is believed.
+  //
+  // If the first lands and the second doesn't, the USDC waits in this wallet.
+  // `held` says so, and finishCashOut sends it on later. The hash returned is
+  // the second operation's, the deposit Bridge sees. It can be null when the
+  // transfer landed but its answer was lost, and findUnwrapTxHash finds it then.
+  cashOut = async (amount: bigint, to: Address): Promise<CashOutState | null> => {
     const t = this._beforeTx()
     if (!t) return null
 
+    const refuse = (error: string): CashOutState => ({ sending: false, error, hash: null, held: false })
+
     if (amount <= 0n) {
-      return { sending: false, error: "Enter an amount greater than zero", hash: null }
+      return refuse("Enter an amount greater than zero")
     }
     if (!/^0x[0-9a-fA-F]{40}$/.test(to)) {
-      return { sending: false, error: "Invalid payout address", hash: null }
+      return refuse("Invalid payout address")
     }
 
     const hasRole = await this._hasRedeemerRole(t.wallet.address)
     if (hasRole === null) {
-      return { sending: false, error: "Unable to verify this wallet's unwrap permission", hash: null }
+      return refuse("Unable to verify this wallet's unwrap permission")
     }
     if (!hasRole) {
-      return { sending: false, error: "This wallet is not enabled to unwrap yet", hash: null }
+      return refuse("This wallet is not enabled to unwrap yet")
     }
 
     const balance = await this.getBalance(this.SFLUV_TOKEN)
     if (balance === null) {
-      return { sending: false, error: "Unable to read SFLUV balance", hash: null }
+      return refuse("Unable to read SFLUV balance")
     }
     if (balance < amount) {
-      return { sending: false, error: "Insufficient SFLUV balance", hash: null }
+      return refuse("Insufficient SFLUV balance")
     }
 
-    const callData = encodeFunctionData({
-      abi: [withdrawTo],
-      functionName: "withdrawTo",
-      args: [to, amount],
-    })
-    return this._execTx(t.wallet, t.signer, callData)
+    const usdc = await this.getUnderlyingToken()
+    if (!usdc) {
+      return refuse("Unable to resolve the underlying USDC token")
+    }
+    // Read before the unwrap, so USDC already sitting here from an earlier
+    // unfinished one is not mistaken for this one arriving.
+    const usdcBefore = await this.getBalanceOf(usdc, t.wallet.address)
+    if (usdcBefore === null) {
+      return refuse("Unable to read this wallet's USDC balance")
+    }
+
+    const unwrap = await this._execTx(
+      t.wallet,
+      t.signer,
+      encodeFunctionData({ abi: [withdrawTo], functionName: "withdrawTo", args: [t.wallet.address, amount] }),
+    )
+    const unwrapFailed = Boolean(unwrap.error || !unwrap.hash)
+    // A submitted unwrap gets a minute and a half to show up. A failed one is
+    // given a short look, in case it went through all the same.
+    const arrived = await this._waitForTokenBalanceAtLeast(
+      usdc,
+      t.wallet.address,
+      usdcBefore + amount,
+      unwrapFailed ? 20_000 : 90_000,
+    )
+    if (!arrived) {
+      if (unwrapFailed) {
+        return { ...unwrap, error: unwrap.error ?? "The unwrap could not be submitted", held: false }
+      }
+      return {
+        sending: false,
+        error: "The unwrap was submitted but hasn't landed yet. Once it has, send it to your bank from this page.",
+        hash: null,
+        held: true,
+      }
+    }
+
+    return this._sendUnwrapped(t, usdc, to, amount, usdcBefore + amount)
+  }
+
+  // finishCashOut is the recovery for an unwrap whose second step didn't go
+  // through: it sends `amount` of the USDC waiting in this wallet on to `to`,
+  // the location's bank address. `held` is true if it is still waiting.
+  finishCashOut = async (amount: bigint, to: Address): Promise<CashOutState | null> => {
+    const t = this._beforeTx()
+    if (!t) return null
+
+    const refuse = (error: string): CashOutState => ({ sending: false, error, hash: null, held: true })
+
+    if (amount <= 0n) {
+      return refuse("Nothing to send")
+    }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(to)) {
+      return refuse("Invalid payout address")
+    }
+    const usdc = await this.getUnderlyingToken()
+    if (!usdc) {
+      return refuse("Unable to resolve the underlying USDC token")
+    }
+    const usdcNow = await this.getBalanceOf(usdc, t.wallet.address)
+    if (usdcNow === null) {
+      return refuse("Unable to read this wallet's USDC balance")
+    }
+    if (usdcNow < amount) {
+      return refuse("This wallet doesn't hold that much USDC any more. Refresh and try again.")
+    }
+
+    return this._sendUnwrapped(t, usdc, to, amount, usdcNow)
+  }
+
+  // _sendUnwrapped is an unwrap's second step, shared by cashOut and
+  // finishCashOut: `amount` of USDC from this wallet to `to`. `holding` is the
+  // wallet's USDC balance with that amount in it, so a transfer whose answer
+  // was lost still shows as gone once the balance drops by it.
+  private _sendUnwrapped = async (
+    t: { wallet: ToSimpleSmartAccountReturnType<"0.7">; signer: Signer },
+    usdc: Address,
+    to: Address,
+    amount: bigint,
+    holding: bigint,
+  ): Promise<CashOutState> => {
+    const send = await this._execTx(
+      t.wallet,
+      t.signer,
+      encodeFunctionData({ abi: [transfer], functionName: "transfer", args: [to, amount] }),
+      usdc,
+    )
+    if (!send.error && send.hash) {
+      return { ...send, held: false }
+    }
+    const left = await this._waitForTokenBalanceAtMost(usdc, t.wallet.address, holding - amount, 20_000)
+    if (left) {
+      return { sending: false, error: null, hash: send.hash, held: false }
+    }
+    return { ...send, error: send.error ?? "The transfer to the bank address could not be submitted", held: true }
   }
 
   /**
-   * Resolve the on-chain transaction of an unwrap.
+   * Resolve the on-chain transaction that delivered an unwrap to Bridge.
    *
-   * `cashOut` returns whatever the bundler hands back, which on Citizen
-   * Wallet's engine is the user-operation hash — not a transaction, so it
-   * never shows on an explorer and Bridge reports a different hash for the
-   * same deposit. The engine does not answer eth_getUserOperationReceipt and
-   * its entrypoint emits no UserOperationEvent, so the reliable signal is the
-   * deposit itself: a USDC Transfer from the SFLUV wrapper to the payout
-   * address for exactly this amount, in a transaction that also burns SFLUV
-   * from this wallet. Polls briefly; null when nothing has landed yet.
+   * `cashOut` and `finishCashOut` return whatever the bundler hands back, which on
+   * Citizen Wallet's engine is the user-operation hash. That isn't a
+   * transaction: it never shows on an explorer, and Bridge reports a different
+   * hash for the same deposit. The engine doesn't answer
+   * eth_getUserOperationReceipt, and its entry point emits no
+   * UserOperationEvent. So the reliable signal is the deposit itself: a USDC
+   * Transfer from this wallet to the payout address for exactly this amount.
+   * Polls briefly; null when nothing has landed yet.
    */
   findUnwrapTxHash = async (to: Address, amount: bigint, opts?: { attempts?: number; intervalMs?: number }): Promise<Hash | null> => {
     if (!this.publicClient || !this.address) return null
@@ -871,8 +995,6 @@ export class AppWallet {
     const attempts = opts?.attempts ?? 12
     const intervalMs = opts?.intervalMs ?? 5_000
     const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)")
-    const wallet = this.address.toLowerCase()
-    const zero = "0x0000000000000000000000000000000000000000"
 
     for (let i = 0; i < attempts; i++) {
       try {
@@ -881,22 +1003,13 @@ export class AppWallet {
         const logs = await this.publicClient.getLogs({
           address: usdc,
           event: transferEvent,
-          args: { from: this.SFLUV_TOKEN, to },
+          args: { from: this.address as Address, to },
           fromBlock,
           toBlock: latest,
         })
-        // Newest first: the unwrap just submitted is the last one to land.
+        // Newest first: the transfer just submitted is the last one to land.
         for (const log of [...logs].reverse()) {
-          if (log.args.value !== amount || !log.transactionHash) continue
-          const receipt = await this.publicClient.getTransactionReceipt({ hash: log.transactionHash })
-          const burnedFromUs = receipt.logs.some(
-            (l) =>
-              l.address.toLowerCase() === this.SFLUV_TOKEN.toLowerCase() &&
-              l.topics[0] === transferTopic &&
-              l.topics[1]?.toLowerCase().endsWith(wallet.slice(2)) &&
-              l.topics[2]?.toLowerCase().endsWith(zero.slice(2)),
-          )
-          if (burnedFromUs) return log.transactionHash
+          if (log.args.value === amount && log.transactionHash) return log.transactionHash
         }
       } catch (error) {
         console.warn("findUnwrapTxHash: lookup failed, retrying", error)

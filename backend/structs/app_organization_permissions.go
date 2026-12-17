@@ -109,8 +109,8 @@ const (
 // these decide what a person may do there at all, and access to each record
 // narrows it further.
 const (
-	// CapCRMAll is every CRM capability except CapCRMAdmin, which is the
-	// superadmin's to hand out one person at a time.
+	// CapCRMAll is every CRM capability except CapCRMAdmin, which only the
+	// superadmin hands to a member, one person at a time.
 	CapCRMAll = "crm.all"
 	// CapCRMView opens the CRM. Holding any CRM capability implies it, so a
 	// person can never be granted something they have no way to reach.
@@ -127,7 +127,8 @@ const (
 	CapCRMMassEmail = "crm.mass_email"
 	// CapCRMAdmin lets someone open the CRM as another person and act with
 	// that person's access, reassign a leaver's records and see who uses the
-	// CRM. House admins do not hold it by being admins.
+	// CRM. House admins hold it by being admins; a member holds it only if the
+	// superadmin grants it.
 	CapCRMAdmin = "crm.admin"
 )
 
@@ -239,7 +240,7 @@ func CRMCapabilityGroup() CapabilityGroup {
 			{Key: CapCRMSettings, Label: "Manage CRM settings", Hint: "Pipelines, custom fields, tags and shared templates, which everyone in the CRM uses."},
 			{Key: CapCRMAgents, Label: "Connect an AI agent", Hint: "Give an AI agent read-only access to what they can see in the CRM.", Read: true},
 			{Key: CapCRMMassEmail, Label: "Send mass email", Hint: "Write, test and schedule mass email to email groups, sent from SFLuv's no_reply address."},
-			{Key: CapCRMAdmin, Label: "CRM admin", Hint: "Open the CRM as anyone else and act with their access, recorded as an admin action; reassign a leaver's records. Only the superadmin grants this."},
+			{Key: CapCRMAdmin, Label: "CRM admin", Hint: "Open the CRM as anyone else and act with their access, recorded as an admin action; reassign a leaver's records. Admins hold this already; only the superadmin grants it to a member."},
 		},
 	}
 }
@@ -299,15 +300,15 @@ func (p CRMPermissions) Keys() []string {
 	return keys
 }
 
-// CRMPermissionsAll is a platform admin's set: everything, CRM admin included.
+// CRMPermissionsAll is a platform admin's or house admin's set: everything,
+// CRM admin included.
 func CRMPermissionsAll() CRMPermissions {
 	return CRMPermissions{View: true, Edit: true, Mail: true, Delete: true, Import: true, Export: true, Settings: true, Agents: true, MassEmail: true, Admin: true}
 }
 
 // ResolveCRMPermissions applies the CRM rules to one house member:
 //
-//	superadmin          -> everything, CRM admin included
-//	admin               -> everything except CRM admin, which needs its grant
+//	superadmin, admin   -> everything, CRM admin included
 //	member              -> only what is granted; crm.all covers everything but
 //	                       CRM admin, and any grant at all opens the CRM
 //
@@ -316,14 +317,14 @@ func CRMPermissionsAll() CRMPermissions {
 // Callers must already have established the person is in the house
 // organization; a partner organization's members hold nothing here.
 func ResolveCRMPermissions(memberRole string, grants []string) CRMPermissions {
-	if memberRole == OrgRoleSuperadmin {
+	if IsOrgAdminRole(memberRole) {
 		return CRMPermissionsAll()
 	}
 	held := map[string]bool{}
 	for _, grant := range grants {
 		held[grant] = true
 	}
-	all := memberRole == OrgRoleAdmin || held[CapCRMAll]
+	all := held[CapCRMAll]
 	p := CRMPermissions{
 		Edit:      all || held[CapCRMEdit],
 		Mail:      all || held[CapCRMMail],
@@ -340,14 +341,22 @@ func ResolveCRMPermissions(memberRole string, grants []string) CRMPermissions {
 	return p
 }
 
+// IsOrgAdminRole reports an organization admin or superadmin. Inside the house
+// organization that means every administrative and CRM capability, without a
+// grant; anywhere else, everything the organization holds.
+func IsOrgAdminRole(memberRole string) bool {
+	return memberRole == OrgRoleAdmin || memberRole == OrgRoleSuperadmin
+}
+
 // AdminSiteCapabilityCredentials maps the administrative website capabilities
 // onto the credentials that actually gate site editing.
 //
-// Site editing is enforced by credentials (SiteCapabilitiesFor), and that path
-// is left exactly as it is. The administrative section is a nicer place to set
-// them from: granting here grants the credential, revoking here revokes it. A
-// credential granted the old way, through the issuer panel, keeps working and
-// shows up here as granted.
+// Site editing is enforced by credentials (SiteCapabilitiesFor), with a pass
+// for house admins, who hold every administrative capability by role and are
+// never handed the credentials. For a member, the administrative section is a
+// nicer place to set them from: granting here grants the credential, revoking
+// here revokes it. A credential granted the old way, through the issuer panel,
+// keeps working and shows up here as granted.
 func AdminSiteCapabilityCredentials() map[string]string {
 	return map[string]string{
 		CapAdminSiteBanner:     SiteCapabilityBanner,
@@ -407,15 +416,18 @@ type OrganizationMemberPermissions struct {
 	// member this is filled in with everything their organization's roles
 	// carry, so the dashboard can show what they actually have today.
 	Granted []string `json:"granted"`
-	// Administrative is the SFLuv-only grant set, kept separate so a normal
-	// organization's payload never carries it.
+	// Administrative is the SFLuv-only grant set as stored, kept separate so a
+	// normal organization's payload never carries it. An admin holds every
+	// administrative capability whatever is stored; the stored set is what
+	// they go back to if they are made a member again.
 	Administrative []string `json:"administrative,omitempty"`
 	// CRM is the member's resolved CRM set, house organization only. Resolved,
 	// not stored rows: an admin shows every CRM capability they hold by being
 	// an admin.
 	CRM []string `json:"crm,omitempty"`
 	// CRMGranted is what is stored for them in the CRM section, which is what
-	// the screen edits. For a member it matches CRM; for an admin it is at most
-	// CRM admin, the one CRM capability an admin has to be given.
+	// the screen edits. For a member it matches CRM; an admin holds every CRM
+	// capability whatever is stored, and goes back to the stored set if they
+	// are made a member again.
 	CRMGranted []string `json:"crm_granted,omitempty"`
 }

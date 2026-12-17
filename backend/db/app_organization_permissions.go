@@ -20,6 +20,10 @@ import (
 //	mode = inherit      -> everything the org holds   (the pre-existing behaviour)
 //	mode = custom       -> only what is granted
 //
+// The house organization's own sections differ. Its admins and superadmin hold
+// every administrative and CRM capability; its members hold only what is
+// granted, never inherited.
+//
 // Everyone is "inherit" until an admin says otherwise, so this file changes no
 // one's access on the day it ships.
 
@@ -30,20 +34,29 @@ type MemberAccess struct {
 	MemberRole string
 	// Mode is inherit | custom.
 	Mode string
+	// IsHouse is true for SFLuv's own organization.
+	IsHouse bool
 	// Found is false when the user belongs to no organization.
 	Found bool
+}
+
+// HouseAdmin reports an admin or superadmin of the house organization, who
+// holds every administrative capability without being granted it.
+func (m MemberAccess) HouseAdmin() bool {
+	return m.Found && m.IsHouse && structs.IsOrgAdminRole(m.MemberRole)
 }
 
 // GetMemberAccess reads the membership facts behind every capability check.
 func (a *AppDB) GetMemberAccess(ctx context.Context, userId string) (MemberAccess, error) {
 	var access MemberAccess
 	row := a.db.QueryRow(ctx, `
-		SELECT om.organization_id, om.role, om.permissions_mode
+		SELECT om.organization_id, om.role, om.permissions_mode, o.is_house
 		FROM organization_members om
 		JOIN users u ON u.id = om.user_id
+		JOIN organizations o ON o.id = om.organization_id
 		WHERE om.user_id = $1 AND u.active = TRUE;
 	`, userId)
-	err := row.Scan(&access.OrganizationId, &access.MemberRole, &access.Mode)
+	err := row.Scan(&access.OrganizationId, &access.MemberRole, &access.Mode, &access.IsHouse)
 	if err == pgx.ErrNoRows {
 		return access, nil
 	}
@@ -67,7 +80,7 @@ func (a *AppDB) HasOrgCapability(ctx context.Context, userId string, capability 
 	}
 
 	// The CRM has its own rules (house organization only, nothing inherited,
-	// admins hold all of it but CRM admin), resolved in one place.
+	// admins hold all of it), resolved in one place.
 	if roleType == structs.OrgRoleTypeCRM {
 		crm, err := a.GetCRMMemberAccess(ctx, userId)
 		if err != nil {
@@ -81,10 +94,14 @@ func (a *AppDB) HasOrgCapability(ctx context.Context, userId string, capability 
 		return false, err
 	}
 
-	// The administrative set is SFLuv-only and never inherited: it is granted
-	// one capability at a time by the superadmin, so an org admin who was
-	// never given it does not get it by being an admin.
+	// The administrative set is SFLuv-only and never inherited. The house's
+	// admins hold all of it by being admins; a member holds what the
+	// superadmin granted, one capability at a time. A partner organization's
+	// admin is not a house admin and holds none of it.
 	if roleType == structs.OrgRoleTypeAdministrative {
+		if access.HouseAdmin() {
+			return true, nil
+		}
 		return a.hasGrant(ctx, access.OrganizationId, userId, capability)
 	}
 
@@ -94,7 +111,7 @@ func (a *AppDB) HasOrgCapability(ctx context.Context, userId string, capability 
 	}
 
 	// The people who hand out grants are not limited by them.
-	if access.MemberRole == structs.OrgRoleAdmin || access.MemberRole == structs.OrgRoleSuperadmin {
+	if structs.IsOrgAdminRole(access.MemberRole) {
 		return true, nil
 	}
 	if access.Mode != structs.OrgPermissionsCustom {

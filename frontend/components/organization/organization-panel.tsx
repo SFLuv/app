@@ -389,6 +389,9 @@ export function OrganizationPanel() {
         // another admin, or demoting one, is the organization's own hierarchy
         // and not theirs to rearrange.
         canEditRoles={isSuperadmin}
+        // In SFLuv an admin holds every administrative and CRM permission, so
+        // inviting one is making one: the superadmin's call, as above.
+        canInviteAdmin={isSuperadmin || !org.is_house}
         currentUserId={user?.id}
         onTransferSuperadmin={(member) =>
           setTransferTarget({

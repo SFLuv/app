@@ -7,9 +7,9 @@
 #   - sponsor:  generates + funds a local paymaster payer key, whitelists it
 #               on the forked paymaster (impersonated owner updateSponsor),
 #               and seeds the engine's encrypted sponsor row
-#   - data:     clones the production databases into local postgres — the ONLY
-#               step that touches production, and it is read-only (pg_dump)
-#   - ponder:   indexes the local fork into the cloned ponder db
+#   - data:     invented people, shops, events and the rest, built into local
+#               postgres by backend/cmd/mockdata. Nothing here reads production
+#   - ponder:   indexes the local fork from the block it forks at
 #   - backend:  Go API on :8080 (local community config, no external sends)
 #   - frontend: Next.js on :3000
 #   - webpage:  public marketing site (a sibling ../webpage checkout when you
@@ -27,7 +27,7 @@
 # project to a local path, which wins whenever both are configured.
 #
 # After boot, an interactive menu takes the foreground: open the iOS simulator,
-# set admin by email, set/clear user pranks, tail logs, quit.
+# make your account an admin, set/clear user pranks, tail logs, quit.
 #
 # Usage:
 #   ./scripts/dev-up/dev-up.sh                       # boot everything, then the post-boot menu
@@ -36,7 +36,7 @@
 #   ./scripts/dev-up/dev-up.sh --no-webpage          # skip the public marketing site
 #   ./scripts/dev-up/dev-up.sh --no-backend          # skip the backend API
 #   ./scripts/dev-up/dev-up.sh --no-ponder           # skip the indexer
-#   ./scripts/dev-up/dev-up.sh --skip-db-clone       # reuse previously cloned local databases
+#   ./scripts/dev-up/dev-up.sh --fresh-db            # rebuild the mock data (dates start from today)
 #   ./scripts/dev-up/dev-up.sh --mobile-branch <b>   # pull the mobile app from branch <b>
 #                                     # (overrides MOBILE_APP_BRANCH in .dev.env)
 #   ./scripts/dev-up/dev-up.sh menu                  # dev utilities (set admin, trigger a
@@ -52,14 +52,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 TMP_DIR="$ROOT/tmp"
 LOG_DIR="$TMP_DIR/logs"
-DUMP_DIR="$TMP_DIR/dumps"
-mkdir -p "$TMP_DIR" "$LOG_DIR" "$DUMP_DIR"
+mkdir -p "$TMP_DIR" "$LOG_DIR"
 
 # Flags are parsed BEFORE .dev.env is sourced, so flag values are captured in
 # override variables and applied after the source (otherwise the env file's
 # values would silently clobber them).
 RUN_BACKEND=1 RUN_PONDER=1 RUN_FRONTEND=1 RUN_MOBILE=1 RUN_WEBPAGE=1
-SKIP_DB_CLONE_FLAG=""
+FRESH_DB=0
 MOBILE_BRANCH_OVERRIDE=""
 MENU_MODE=0
 while [[ $# -gt 0 ]]; do
@@ -70,7 +69,8 @@ while [[ $# -gt 0 ]]; do
     --no-webpage)   RUN_WEBPAGE=0 ;;
     --no-backend)   RUN_BACKEND=0 ;;
     --no-ponder)    RUN_PONDER=0 ;;
-    --skip-db-clone) SKIP_DB_CLONE_FLAG=1 ;;
+    --fresh-db)     FRESH_DB=1 ;;
+    --skip-db-clone) echo "--skip-db-clone does nothing now: dev-up uses mock data and keeps it between boots" ;;
     --mobile-branch)
       [[ $# -ge 2 && -n "$2" ]] || { echo "--mobile-branch requires a branch name"; exit 1; }
       MOBILE_BRANCH_OVERRIDE="$2"
@@ -123,7 +123,7 @@ ensure_deps() {
 
 # ----------------------------------------------------------------------------
 # Dev utilities menu (./scripts/dev-up/dev-up.sh menu) — does not boot any services. Operates
-# on the local (cloned) app database only. All writes are gated behind explicit
+# on the local app database only. All writes are gated behind explicit
 # confirmation. The "prank" feature works with the backend's prank-forwarding
 # middleware, which is compiled in only when IN_PRODUCTION!=true.
 # ----------------------------------------------------------------------------
@@ -148,7 +148,7 @@ pick_user() {
   PICKED_USER_ID="" PICKED_USER_EMAIL=""
   while true; do
     if [[ -z "$term" ]]; then
-      printf "  %s — search by email or user id (blank to cancel): " "$label"
+      printf "  %s — search by name, email or user id, or \"mock\" for everyone invented (blank to cancel): " "$label"
       read -r term
       [[ -z "$term" ]] && return 1
     fi
@@ -156,10 +156,11 @@ pick_user() {
     # keeps the user-supplied search term injection-safe.
     local rows
     rows="$("${PSQL[@]}" -d "$APP_DB" -F $'\t' -v q="$term" <<'SQL' 2>/dev/null
-SELECT id, COALESCE(NULLIF(TRIM(contact_email), ''), '(no email)')
+SELECT id, COALESCE(NULLIF(TRIM(contact_name), '') || ', ', '') || COALESCE(NULLIF(TRIM(contact_email), ''), '(no email)')
   FROM users
- WHERE contact_email ILIKE '%' || :'q' || '%' OR id = :'q'
- ORDER BY LOWER(COALESCE(contact_email, '')), id
+ WHERE id NOT LIKE 'sfluv:%'
+   AND (contact_email ILIKE '%' || :'q' || '%' OR contact_name ILIKE '%' || :'q' || '%' OR id ILIKE '%' || :'q' || '%')
+ ORDER BY LOWER(COALESCE(contact_name, contact_email, '')), id
  LIMIT 50;
 SQL
 )"
@@ -175,7 +176,7 @@ SQL
     echo
     local i
     for i in "${!ids[@]}"; do
-      printf "    [%2d] %-32s %s\n" "$((i + 1))" "${emails[$i]}" "${ids[$i]}"
+      printf "    [%2d] %-48s %s\n" "$((i + 1))" "${emails[$i]}" "${ids[$i]}"
     done
     printf "  select 1-%d, 's' to search again (blank to cancel): " "${#ids[@]}"
     local choice; read -r choice
@@ -421,54 +422,83 @@ menu_trigger_notification() {
   done
 }
 
-menu_set_admin() {
-  local email
-  printf "  email to grant admin: "; read -r email
-  email="$(printf '%s' "$email" | tr -d '[:space:]')"
-  [[ -z "$email" ]] && { c_yellow "  cancelled"; return; }
-
-  local matches
-  matches="$("${PSQL[@]}" -d "$APP_DB" -F $'\t' -v e="$email" <<'SQL' 2>/dev/null
-SELECT id, COALESCE(NULLIF(TRIM(contact_email), ''), '(no email)'), is_admin
+# pick_signed_in: an account somebody really signed in with on this machine.
+# The local database starts with nobody but the mock people, and there's no
+# Privy secret here to look an email up with, so these are listed by id.
+pick_signed_in() {
+  local label="$1" rows ids=() shown=() id who
+  PICKED_USER_ID="" PICKED_USER_EMAIL=""
+  rows="$("${PSQL[@]}" -d "$APP_DB" -F $'\t' 2>/dev/null <<'SQL'
+SELECT id, COALESCE(NULLIF(TRIM(contact_email), ''), NULLIF(TRIM(contact_name), ''), '(no email yet)') || CASE WHEN is_admin THEN ', admin' ELSE '' END
   FROM users
- WHERE LOWER(TRIM(COALESCE(contact_email, ''))) = LOWER(:'e')
-    OR id IN (SELECT user_id FROM user_verified_emails
-               WHERE LOWER(TRIM(email_normalized)) = LOWER(:'e') AND active = TRUE)
- ORDER BY id;
+ WHERE id NOT LIKE 'did:privy:mock-%' AND id NOT LIKE 'sfluv:%'
+ ORDER BY accepted_privacy_policy_at DESC NULLS FIRST, id;
 SQL
 )"
-  if [[ -z "$matches" ]]; then c_yellow "  no accounts with email $email"; return; fi
-  echo "  accounts matching $email:"
-  while IFS=$'\t' read -r id em adm; do
+  while IFS=$'\t' read -r id who; do
     [[ -z "$id" ]] && continue
-    printf "    %-32s %s   admin=%s\n" "$em" "$id" "$adm"
-  done <<< "$matches"
-  printf "  set ALL of the above to admin? [y/N]: "; local ok; read -r ok
+    ids+=("$id"); shown+=("$who")
+  done <<< "$rows"
+  if [[ ${#ids[@]} -eq 0 ]]; then
+    c_yellow "  nobody has signed in here yet. Open https://localhost:3000, sign in, then come back."
+    return 1
+  fi
+  local i choice=1
+  echo "  $label — accounts that have signed in on this machine:"
+  for i in "${!ids[@]}"; do
+    printf "    [%2d] %-32s %s\n" "$((i + 1))" "${shown[$i]}" "${ids[$i]}"
+  done
+  if [[ ${#ids[@]} -gt 1 ]]; then
+    printf "  select 1-%d (blank to cancel): " "${#ids[@]}"; read -r choice
+    [[ "$choice" =~ ^[0-9]+$ && "$choice" -ge 1 && "$choice" -le ${#ids[@]} ]] || { c_yellow "  cancelled"; return 1; }
+  fi
+  PICKED_USER_ID="${ids[$((choice - 1))]}"
+  PICKED_USER_EMAIL="${shown[$((choice - 1))]}"
+}
+
+# Admin, and everything that goes with it for somebody on the team: a place in
+# the house organization (which is what opens the CRM), and the features that
+# are by invitation.
+menu_set_admin() {
+  pick_signed_in "make an admin" || return
+  local email=""
+  printf "  email to put on it, counted as verified (blank to leave as it is): "; read -r email
+  email="$(printf '%s' "$email" | tr -d '[:space:]')"
+  printf "  make %s an admin? [y/N]: " "$PICKED_USER_ID"; local ok; read -r ok
   [[ "$ok" =~ ^[Yy]$ ]] || { c_yellow "  cancelled"; return; }
 
-  local updated
-  updated="$("${PSQL[@]}" -d "$APP_DB" -v e="$email" <<'SQL' 2>/dev/null
-WITH upd AS (
-  UPDATE users SET is_admin = true
-   WHERE (LOWER(TRIM(COALESCE(contact_email, ''))) = LOWER(:'e')
-      OR id IN (SELECT user_id FROM user_verified_emails
-                 WHERE LOWER(TRIM(email_normalized)) = LOWER(:'e') AND active = TRUE))
-     AND is_admin = false
-   RETURNING id
-)
-SELECT count(*) FROM upd;
+  if "${PSQL[@]}" -d "$APP_DB" -v u="$PICKED_USER_ID" -v e="$email" >/dev/null <<'SQL'
+BEGIN;
+UPDATE users SET
+  is_admin = TRUE,
+  contact_email = COALESCE(NULLIF(:'e', ''), contact_email)
+WHERE id = :'u';
+INSERT INTO user_verified_emails (id, user_id, email, email_normalized, verified_at)
+SELECT MD5(:'u' || ':' || LOWER(:'e')), :'u', :'e', LOWER(:'e'), NOW() WHERE :'e' <> ''
+ON CONFLICT DO NOTHING;
+INSERT INTO organization_members (organization_id, user_id, role)
+SELECT o.id, :'u', 'admin' FROM organizations o
+WHERE o.is_house AND NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.user_id = :'u')
+LIMIT 1;
+UPDATE users u SET is_affiliate = TRUE, is_proposer = TRUE, is_supervisor = TRUE, is_issuer = TRUE
+WHERE u.id = :'u' AND EXISTS (
+  SELECT 1 FROM organization_members m JOIN organizations o ON o.id = m.organization_id
+  WHERE m.user_id = u.id AND o.is_house);
+INSERT INTO beta_feature_access (feature, user_id, granted_at)
+VALUES ('bulletin', :'u', NOW()), ('chat', :'u', NOW())
+ON CONFLICT DO NOTHING;
+COMMIT;
 SQL
-)"
-  c_green "  granted admin to ${updated:-0} account(s) (already-admin accounts left unchanged)."
+  then
+    c_green "  done. Reload the app to see it."
+  else
+    c_red "  could not make that account an admin"
+  fi
 }
 
 menu_set_prank() {
-  echo "  PRANKER — the logged-in developer account whose requests get forwarded:"
-  local pranker_email
-  printf "  pranker email: "; read -r pranker_email
-  pranker_email="$(printf '%s' "$pranker_email" | tr -d '[:space:]')"
-  [[ -z "$pranker_email" ]] && { c_yellow "  cancelled"; return; }
-  pick_user "pranker" "$pranker_email" || { c_yellow "  cancelled"; return; }
+  echo "  PRANKER — the account you're signed in with, whose requests get forwarded:"
+  pick_signed_in "pranker" || return
   local pranker_id="$PICKED_USER_ID" pranker_disp="$PICKED_USER_EMAIL"
 
   echo "  PRANKEE — the account to impersonate (see exactly what they see):"
@@ -531,11 +561,11 @@ menu_mock_gmail() {
 run_menu() {
   APP_DB="${APP_DB_NAME:-app}"
   "${PSQL[@]}" -d "$APP_DB" -c "SELECT 1" >/dev/null 2>&1 \
-    || die "local app database '$APP_DB' not reachable — run ./scripts/dev-up/dev-up.sh first to clone it"
+    || die "local app database '$APP_DB' not reachable — run ./scripts/dev-up/dev-up.sh first to build it"
   while true; do
     echo
     c_blue "SFLUV dev utilities"
-    echo "  1) Set admin by email"
+    echo "  1) Make an account you signed in with an admin"
     echo "  2) Set user prank"
     if pranks_active; then
       echo "  3) Clear pranks"
@@ -640,7 +670,7 @@ cleanup() {
     pids=$(lsof -ti tcp:"$p" 2>/dev/null || true)
     [[ -n "$pids" ]] && kill -9 $pids 2>/dev/null || true
   done
-  c_green "Done. (tmp/ preserved — cloned DBs, payer key, and logs survive reruns)"
+  c_green "Done. (the local databases, tmp/ keys and logs are kept for the next boot)"
   exit 0
 }
 trap cleanup INT TERM EXIT
@@ -777,20 +807,20 @@ export FOUNDRY_DISABLE_NIGHTLY_WARNING=1
 # boot: just psql (proven by the reachability probe below). A full boot needs
 # the whole toolchain. Gating this here — before the .dev.env requirement — lets
 # `./scripts/dev-up/dev-up.sh menu` run on a machine without foundry/go/node and without the
-# hand-set PROD_DB_*/Privy config it never reads.
+# hand-set Privy config it never reads.
 if [[ "$MENU_MODE" -eq 1 ]]; then
   command -v psql >/dev/null || die "missing required tool: psql"
 else
-  for tool in git go node npm psql createdb dropdb pg_dump pg_restore anvil cast python3 curl lsof pgrep; do
+  for tool in git go node npm psql createdb dropdb anvil cast python3 curl lsof pgrep; do
     command -v "$tool" >/dev/null || die "missing required tool: $tool"
   done
 fi
 
 # ----------------------------------------------------------------------------
-# 0. Boot config (.dev.env — auto-created; prod DB creds + Privy are hand-set)
+# 0. Boot config (.dev.env — auto-created; the Privy values are hand-set)
 # ----------------------------------------------------------------------------
 # The menu reads only LOCAL_DB_* (all defaulted below), so a missing .dev.env is
-# fine there; a full boot needs the hand-set PROD_DB_*/Privy values, so it stops
+# fine there; a full boot needs the hand-set Privy values, so it stops
 # to have them filled in first.
 if [[ -f "$ROOT/.dev.env" ]]; then
   set -a
@@ -799,17 +829,31 @@ if [[ -f "$ROOT/.dev.env" ]]; then
   set +a
 elif [[ "$MENU_MODE" -ne 1 ]]; then
   cp "$ROOT/.dev.env.example" "$ROOT/.dev.env"
-  c_yellow "created .dev.env from .dev.env.example — fill in PROD_DB_* and Privy values, then re-run"
+  c_yellow "created .dev.env from .dev.env.example — fill in the Privy values, then re-run"
   exit 1
 fi
 
 # CLI flags outrank .dev.env.
-[[ -n "$SKIP_DB_CLONE_FLAG" ]] && SKIP_DB_CLONE=1
 [[ -n "$MOBILE_BRANCH_OVERRIDE" ]] && MOBILE_APP_BRANCH="$MOBILE_BRANCH_OVERRIDE"
+
+# dev-up used to clone production, and an older .dev.env still holds the login
+# it used. Nothing reads it now. Only the database names are kept, to find the
+# old copies in step 2, and the rest is dropped before anything is started, so
+# no child process inherits a production password.
+OLD_CLONE_NAMES="${PROD_DB_NAMES:-}"
+if [[ -n "${PROD_DB_HOST_PORT:-}${PROD_DB_USER:-}${PROD_DB_PASSWORD:-}" ]]; then
+  c_yellow "PROD_DB_* in .dev.env is no longer used. Delete those lines: a production login shouldn't be kept here."
+fi
+unset PROD_DB_HOST_PORT PROD_DB_USER PROD_DB_PASSWORD PROD_DB_NAMES PROD_FAUCET_ADDRESS
 
 LOCAL_DB_HOST_PORT="${LOCAL_DB_HOST_PORT:-localhost:5432}"
 LOCAL_DB_HOST="${LOCAL_DB_HOST_PORT%%:*}"
 LOCAL_DB_PORT="${LOCAL_DB_HOST_PORT##*:}"
+# Step 2 drops and rebuilds databases, so it only ever works on this machine.
+case "$LOCAL_DB_HOST" in
+  localhost|127.0.0.1) ;;
+  *) die "LOCAL_DB_HOST_PORT must be on this machine, not $LOCAL_DB_HOST" ;;
+esac
 
 # Pick the local superuser role.
 #
@@ -836,64 +880,10 @@ fi
 
 PSQL=(psql -h "$LOCAL_DB_HOST" -p "$LOCAL_DB_PORT" -U "$LOCAL_DB_USER" -v ON_ERROR_STOP=1 -qAt)
 
-# Local database names, taken straight from PROD_DB_NAMES so that list is the
-# single place a database is named. Entries are positional — app, bot, ponder —
-# matching the default "app bot ponder", so renaming one on prod (e.g. the Celo
-# indexer living in migration_celo_ponder) needs no second variable.
-read -r _prod_app _prod_bot _prod_ponder _ <<< "${PROD_DB_NAMES:-app bot ponder}"
-APP_DB_NAME="${APP_DB_NAME:-${_prod_app:-app}}"
-BOT_DB_NAME="${BOT_DB_NAME:-${_prod_bot:-bot}}"
-PONDER_DB_NAME="${PONDER_DB_NAME:-${_prod_ponder:-ponder}}"
+APP_DB_NAME="${APP_DB_NAME:-app}"
+BOT_DB_NAME="${BOT_DB_NAME:-bot}"
+PONDER_DB_NAME="${PONDER_DB_NAME:-ponder}"
 ENGINE_DB_NAME="${ENGINE_DB_NAME:-cw_engine}"
-unset _prod_app _prod_bot _prod_ponder
-
-# pg_dump refuses to dump from a server newer than itself, and Homebrew's
-# postgresql@15 shadows any newer client on PATH. Prefer an explicit override,
-# then the highest-versioned client Homebrew has, then whatever is on PATH.
-# Major version of a postgres client binary, or 0 if it cannot be determined.
-# Output varies by build — "pg_dump (PostgreSQL) 17.5" but also
-# "pg_dump (PostgreSQL) 15.13 (Homebrew)" — so take the first field that is
-# version-shaped rather than the last field, and never emit a non-number (an
-# arithmetic comparison against one aborts the caller under `set -u`).
-pg_client_major() {
-  local raw
-  raw="$("$1" --version 2>/dev/null |
-    awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+(\.[0-9]+)*$/) { print $i; exit } }' |
-    cut -d. -f1)"
-  case "$raw" in
-    ''|*[!0-9]*) printf '0\n' ;;
-    *)           printf '%s\n' "$raw" ;;
-  esac
-}
-
-resolve_pg_client() {
-  local binary="$1" override="$2" candidate best best_version version
-  if [[ -n "$override" ]]; then
-    printf '%s\n' "$override"
-    return
-  fi
-  best="$(command -v "$binary" 2>/dev/null || true)"
-  if [[ -n "$best" ]]; then
-    best_version="$(pg_client_major "$best")"
-  else
-    best_version=0
-  fi
-  for candidate in /opt/homebrew/opt/libpq*/bin/"$binary" \
-                   /opt/homebrew/opt/postgresql@*/bin/"$binary" \
-                   /usr/local/opt/libpq*/bin/"$binary" \
-                   /usr/local/opt/postgresql@*/bin/"$binary"; do
-    [[ -x "$candidate" ]] || continue
-    version="$(pg_client_major "$candidate")"
-    if [[ "$version" -gt "$best_version" ]]; then
-      best="$candidate"
-      best_version="$version"
-    fi
-  done
-  printf '%s\n' "${best:-$binary}"
-}
-
-PG_DUMP_BIN="$(resolve_pg_client pg_dump "${PG_DUMP_BIN:-}")"
-PG_RESTORE_BIN="$(resolve_pg_client pg_restore "${PG_RESTORE_BIN:-}")"
 
 # Surface psql's own error. "cannot reach" alone sends people to check whether
 # postgres is running, when the usual cause on a fresh Mac is a missing role,
@@ -912,12 +902,58 @@ if ! PSQL_PROBE_ERR="$("${PSQL[@]}" -d postgres -c "SELECT 1" 2>&1 >/dev/null)";
   exit 1
 fi
 
-# Dev utilities menu: operates on the already-cloned local database only. It
-# boots nothing and never installs the shutdown trap, so it returns cleanly
+# Dev utilities menu: operates on the local database only. It boots nothing and never installs the shutdown trap, so it returns cleanly
 # without tearing down a running stack.
 if [[ "$MENU_MODE" -eq 1 ]]; then
   run_menu
   exit 0
+fi
+
+# ----------------------------------------------------------------------------
+# 0a. Old copies of production
+#
+# dev-up used to clone the production databases. Every database it makes now
+# carries a comment saying it's mock data, so one without it may hold real
+# people's details: it's deleted, with the dump files it was restored from.
+# Asked first, and before anything is started, because what was changed in it
+# goes too.
+# ----------------------------------------------------------------------------
+LOCAL_DB_ARGS=(-h "$LOCAL_DB_HOST" -p "$LOCAL_DB_PORT" -U "$LOCAL_DB_USER")
+db_exists() { [[ -n "$("${PSQL[@]}" -d postgres -v d="$1" <<<"SELECT 1 FROM pg_database WHERE datname = :'d';")" ]]; }
+db_comment() { "${PSQL[@]}" -d postgres -v d="$1" <<<"SELECT COALESCE(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = :'d';"; }
+# Marked as soon as it exists, so a build that fails halfway is never taken for
+# an old copy of production.
+fresh_db() {
+  dropdb "${LOCAL_DB_ARGS[@]}" --if-exists --force "$1" 2>/dev/null \
+    || dropdb "${LOCAL_DB_ARGS[@]}" --if-exists "$1" || die "  could not drop $1"
+  createdb "${LOCAL_DB_ARGS[@]}" "$1" || die "  could not create $1"
+  "${PSQL[@]}" -d postgres -v d="$1" >/dev/null <<<"COMMENT ON DATABASE :\"d\" IS 'sfluv mock data, not filled yet';"
+}
+
+OLD_COPIES=()
+for db_entry in "$APP_DB_NAME" "$BOT_DB_NAME" "$PONDER_DB_NAME" app bot ponder migration_celo_ponder $OLD_CLONE_NAMES; do
+  db_name="${db_entry#*:}"   # an old entry could be "prod_name:local_name"
+  [[ " ${OLD_COPIES[*]-} " == *" $db_name "* ]] && continue
+  if db_exists "$db_name" && [[ "$(db_comment "$db_name")" != "sfluv mock data"* ]]; then
+    OLD_COPIES+=("$db_name")
+  fi
+done
+if [[ ${#OLD_COPIES[@]} -gt 0 || -d "$TMP_DIR/dumps" ]]; then
+  c_yellow "Found data from when dev-up cloned production:"
+  [[ ${#OLD_COPIES[@]} -gt 0 ]] && echo "  databases:  ${OLD_COPIES[*]}"
+  [[ -d "$TMP_DIR/dumps" ]]     && echo "  dump files: tmp/dumps ($(ls "$TMP_DIR/dumps" 2>/dev/null | tr '\n' ' '))"
+  echo "It has to go before mock data can replace it, and so does anything you changed in it."
+  if [[ "$FRESH_DB" -ne 1 ]]; then
+    [[ -t 0 ]] || die "run again with --fresh-db to delete it"
+    printf "delete it? [y/N]: "; read -r ok
+    [[ "$ok" =~ ^[Yy]$ ]] || die "nothing deleted, nothing started"
+  fi
+  for db_name in ${OLD_COPIES[@]+"${OLD_COPIES[@]}"}; do
+    dropdb "${LOCAL_DB_ARGS[@]}" --if-exists --force "$db_name" 2>/dev/null \
+      || dropdb "${LOCAL_DB_ARGS[@]}" --if-exists "$db_name" || die "could not drop $db_name (is something connected to it?)"
+  done
+  rm -rf "$TMP_DIR/dumps"
+  c_green "deleted"
 fi
 
 # All three Privy app ids must refer to the SAME Privy app: the backend
@@ -975,56 +1011,35 @@ else
 fi
 
 # ----------------------------------------------------------------------------
-# 2. Databases (clone production — READ-ONLY against prod)
+# 2. Databases (mock data)
 #
-# Cloned BEFORE the chain is forked, deliberately. The dump can run for twenty
-# minutes; if anvil forked first, Celo would advance past the fork while the
-# dump ran and the cloned ponder index would claim coverage of blocks the fork
-# has never seen (ponder_sync.intervals), which makes ponder abort on startup.
-# Cloning first means the fork's "latest" is always at or past the index head.
+# backend/cmd/mockdata builds the schema and fills it with invented data, in a
+# few seconds. What you change stays between boots; --fresh-db starts again.
 # ----------------------------------------------------------------------------
-if [[ "${SKIP_DB_CLONE:-0}" == "1" ]]; then
-  c_blue "[2/10] Databases (skipped — reusing existing local clones)"
+c_blue "[2/10] Databases (mock data)"
+MOCKDATA_BIN="$TMP_DIR/mockdata"
+( cd "$ROOT/backend" && go build -o "$MOCKDATA_BIN" ./cmd/mockdata ) || die "  could not build backend/cmd/mockdata"
+MOCK_MARKER="$("$MOCKDATA_BIN" -marker)"
+
+if [[ "$FRESH_DB" -eq 1 ]] \
+  || [[ "$(db_comment "$APP_DB_NAME")" != "$MOCK_MARKER,"* ]] \
+  || [[ "$(db_comment "$BOT_DB_NAME")" != "$MOCK_MARKER,"* ]]; then
+  c_yellow "  building…"
+  fresh_db "$APP_DB_NAME"
+  fresh_db "$BOT_DB_NAME"
+  fresh_db "$PONDER_DB_NAME"
+  # A bare environment: the command refuses anything that names a remote
+  # database, and this way nothing in the shell can.
+  env -i HOME="$HOME" PATH="$PATH" IN_PRODUCTION=false ENV_FILE=/dev/null \
+    DB_USER="$LOCAL_DB_USER" DB_PASSWORD="${LOCAL_DB_PASSWORD:-}" DB_BASE_URL="$LOCAL_DB_HOST_PORT" \
+    APP_DB_NAME="$APP_DB_NAME" BOT_DB_NAME="$BOT_DB_NAME" PONDER_DB_NAME="$PONDER_DB_NAME" \
+    "$MOCKDATA_BIN" >"$LOG_DIR/mockdata.log" 2>&1 \
+    || { tail -n 5 "$LOG_DIR/mockdata.log"; die "  could not build the mock data — see tmp/logs/mockdata.log"; }
+  c_green "  $(tail -n 1 "$LOG_DIR/mockdata.log")"
 else
-  c_blue "[2/10] Databases (cloning production: ${PROD_DB_NAMES:-app bot ponder})"
-  [[ -n "${PROD_DB_HOST_PORT:-}" && -n "${PROD_DB_USER:-}" ]] \
-    || die "  PROD_DB_HOST_PORT / PROD_DB_USER must be set in .dev.env (or use --skip-db-clone)"
-  PROD_HOST="${PROD_DB_HOST_PORT%%:*}"
-  PROD_PORT="${PROD_DB_HOST_PORT##*:}"
-  # Entries are "prod_name" or "prod_name:local_name". The mapping form exists
-  # because the prod database is not always named what the services read: e.g.
-  # PROD_DB_NAMES="app bot migration_celo_ponder:ponder" clones the Celo ponder
-  # database and restores it locally as `ponder`. Without the mapping the clone
-  # lands in a database nothing is configured to read, and the stale local
-  # `ponder` silently stays in use.
-  for db_entry in ${PROD_DB_NAMES:-app bot ponder}; do
-    prod_db="${db_entry%%:*}"
-    local_db="${db_entry#*:}"
-    [[ "$local_db" == "$db_entry" ]] && local_db="$prod_db"
-
-    if [[ "$prod_db" == "$local_db" ]]; then
-      c_yellow "  cloning ${prod_db}…"
-    else
-      c_yellow "  cloning ${prod_db} → local ${local_db}…"
-    fi
-
-    PGPASSWORD="${PROD_DB_PASSWORD:-}" "$PG_DUMP_BIN" -h "$PROD_HOST" -p "$PROD_PORT" -U "$PROD_DB_USER" \
-      -d "$prod_db" -Fc --no-owner --no-acl -f "$DUMP_DIR/$local_db.dump" \
-      || die "  pg_dump of $prod_db failed"
-    dropdb  -h "$LOCAL_DB_HOST" -p "$LOCAL_DB_PORT" -U "$LOCAL_DB_USER" --if-exists "$local_db"
-    createdb -h "$LOCAL_DB_HOST" -p "$LOCAL_DB_PORT" -U "$LOCAL_DB_USER" "$local_db"
-    "$PG_RESTORE_BIN" -h "$LOCAL_DB_HOST" -p "$LOCAL_DB_PORT" -U "$LOCAL_DB_USER" \
-      -d "$local_db" --no-owner --no-acl "$DUMP_DIR/$local_db.dump" 2>/dev/null \
-      || c_yellow "  pg_restore for $local_db reported errors (often ignorable ownership noise)"
-    c_green "  $local_db cloned"
-  done
-fi
-
-# Sanitize cloned data that references production: the ponder_hooks table holds
-# production callback URLs which local ponder would POST to during backfill.
-if "${PSQL[@]}" -d "$PONDER_DB_NAME" -c "SELECT 1 FROM pg_tables WHERE tablename = 'ponder_hooks'" 2>/dev/null | grep -q 1; then
-  "${PSQL[@]}" -d "$PONDER_DB_NAME" -c "UPDATE ponder_hooks SET url = 'http://localhost:$BACKEND_PORT/ponder/callback'" >/dev/null
-  c_green "  ponder_hooks repointed at the local backend (no prod callbacks)"
+  # The index belongs to one fork, and every boot makes a new one.
+  fresh_db "$PONDER_DB_NAME"
+  c_green "  keeping what's there ($(db_comment "$APP_DB_NAME")). --fresh-db rebuilds it, with dates starting today."
 fi
 
 # ----------------------------------------------------------------------------
@@ -1042,9 +1057,8 @@ free_port "$ANVIL_PORT" anvil
 # healthy-looking, so it reads as a paymaster problem rather than a fork one.
 #
 # Backing off a small number of blocks puts the fork on something every backend
-# has already seen. Still far ahead of the cloned ponder index, so the guard in
-# the ponder step is unaffected. Set ANVIL_FORK_BLOCK to pin a specific block
-# instead; set ANVIL_FORK_LAG to change the back-off.
+# has already seen. Set ANVIL_FORK_BLOCK to pin a specific block instead; set
+# ANVIL_FORK_LAG to change the back-off.
 if [[ -z "${ANVIL_FORK_BLOCK:-}" ]]; then
   _fork_lag="${ANVIL_FORK_LAG:-100}"
   _fork_head="$(curl -s -m 15 -X POST "${CELO_FORK_RPC_URL:-https://forno.celo.org}" \
@@ -1224,7 +1238,7 @@ done
 c_green "  engine sponsor row seeded ($SPONSOR_TABLE)"
 
 # ----------------------------------------------------------------------------
-# 5b. Faucet (local bot key: generate, fund with gas, clone production balance)
+# 5b. Faucet (local bot key: generate, then fund with gas and SFLUV)
 # ----------------------------------------------------------------------------
 # The backend's faucet ("bot") signs every reward payout and its balance gates
 # event creation and workflow approval. Without a signer the balance reads as
@@ -1232,10 +1246,9 @@ c_green "  engine sponsor row seeded ($SPONSOR_TABLE)"
 # getting unallocated faucet balance" and blocked event creation entirely.
 #
 # Production keys must never come near a dev boot, so the signer here is always
-# generated locally with `cast wallet new`. The only thing taken from
-# backend/.env is BOT_ADDRESS, which is a public address used to find a starting
-# balance to clone off the fork — never a key.
-c_blue "[5b/10] Faucet (local bot key + cloned balance)"
+# generated locally with `cast wallet new`, and nothing is read from
+# backend/.env.
+c_blue "[5b/10] Faucet (local bot key, balance and mock payments)"
 
 FAUCET_KEY_FILE="$TMP_DIR/faucet.key"
 if [[ ! -f "$FAUCET_KEY_FILE" ]]; then
@@ -1270,64 +1283,47 @@ print(d['tokens'][f'{chain}:{addr}']['decimals'])
 " 2>/dev/null || echo 6)"
 TOKEN_MULTIPLIER="1$(printf '0%.0s' $(seq 1 "$TOKEN_DECIMAL_PLACES"))"
 
-# Clone the production faucet's token balance onto the local one. anvil forks
-# mainnet, so the fork already holds production state — impersonating the real
-# faucet and transferring costs nothing and touches no live system.
-PROD_FAUCET_ADDRESS="${PROD_FAUCET_ADDRESS:-}"
-if [[ -z "$PROD_FAUCET_ADDRESS" && -f "$ROOT/backend/.env" ]]; then
-  PROD_FAUCET_ADDRESS="$(grep -E '^BOT_ADDRESS=' "$ROOT/backend/.env" | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '[:space:]')"
-fi
+# The starting balance is written straight into the token's storage, which only
+# a local fork allows. The slot is where OpenZeppelin's upgradeable ERC20 keeps
+# balances (scripts/mint-to-faucet finds it by probing, if this ever moves).
+FAUCET_START_SFLUV="${FAUCET_START_SFLUV:-250000}"
+BALANCES_SLOT=0x52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98eeadabe20bace00
+sfluv_balance() { cast call "$TOKEN_ADDRESS" 'balanceOf(address)(uint256)' "$1" --rpc-url "$ANVIL_RPC" 2>/dev/null | awk '{print $1}'; }
+FAUCET_UNITS="$((FAUCET_START_SFLUV * TOKEN_MULTIPLIER))"
+cast rpc anvil_setStorageAt "$TOKEN_ADDRESS" \
+  "$(cast index address "$FAUCET_ADDRESS_LOCAL" "$BALANCES_SLOT")" \
+  "$(cast to-uint256 "$FAUCET_UNITS")" --rpc-url "$ANVIL_RPC" >/dev/null 2>&1
+if [[ "$(sfluv_balance "$FAUCET_ADDRESS_LOCAL")" == "$FAUCET_UNITS" ]]; then
+  c_green "  faucet holds $FAUCET_START_SFLUV SFLUV"
 
-FAUCET_TOKENS="0"
-if [[ "$PROD_FAUCET_ADDRESS" =~ ^0x[a-fA-F0-9]{40}$ && -n "$TOKEN_ADDRESS" ]]; then
-  PROD_BAL="$(cast call "$TOKEN_ADDRESS" 'balanceOf(address)(uint256)' "$PROD_FAUCET_ADDRESS" --rpc-url "$ANVIL_RPC" 2>/dev/null | awk '{print $1}')"
-  if [[ "$PROD_BAL" =~ ^[0-9]+$ && "$PROD_BAL" != "0" ]]; then
-    cast rpc anvil_impersonateAccount "$PROD_FAUCET_ADDRESS" --rpc-url "$ANVIL_RPC" >/dev/null
-    cast rpc anvil_setBalance "$PROD_FAUCET_ADDRESS" "$FUND_WEI" --rpc-url "$ANVIL_RPC" >/dev/null
-    if cast send "$TOKEN_ADDRESS" 'transfer(address,uint256)' "$FAUCET_ADDRESS_LOCAL" "$PROD_BAL" \
-        --from "$PROD_FAUCET_ADDRESS" --unlocked --rpc-url "$ANVIL_RPC" >/dev/null 2>&1; then
-      FAUCET_TOKENS="$((PROD_BAL / TOKEN_MULTIPLIER))"
-      c_green "  cloned production faucet balance: $FAUCET_TOKENS SFLUV"
-    else
-      c_yellow "  could not transfer the cloned balance; faucet starts empty"
+  # Give the mock wallets a balance and a history. Nobody has their keys, so
+  # anvil sends for them.
+  c_yellow "  sending mock payments…"
+  cast rpc anvil_autoImpersonateAccount true --rpc-url "$ANVIL_RPC" >/dev/null 2>&1
+  MOCK_SENT=0 MOCK_FUNDED=" "
+  while read -r pay_from pay_to pay_units; do
+    [[ "$pay_from" == faucet ]] && pay_from="$FAUCET_ADDRESS_LOCAL"
+    if [[ "$MOCK_FUNDED" != *" $pay_from "* ]]; then
+      cast rpc anvil_setBalance "$pay_from" "$FUND_WEI" --rpc-url "$ANVIL_RPC" >/dev/null 2>&1
+      MOCK_FUNDED+="$pay_from "
     fi
-    cast rpc anvil_stopImpersonatingAccount "$PROD_FAUCET_ADDRESS" --rpc-url "$ANVIL_RPC" >/dev/null 2>&1 || true
-  else
-    c_yellow "  production faucet $PROD_FAUCET_ADDRESS holds no $TOKEN_ADDRESS balance on the fork"
-  fi
+    cast send "$TOKEN_ADDRESS" 'transfer(address,uint256)' "$pay_to" "$pay_units" \
+      --from "$pay_from" --unlocked --rpc-url "$ANVIL_RPC" >/dev/null 2>&1 && MOCK_SENT=$((MOCK_SENT + 1))
+  done < <("$MOCKDATA_BIN" -transfers)
+  cast rpc anvil_autoImpersonateAccount false --rpc-url "$ANVIL_RPC" >/dev/null 2>&1
+  c_green "  $MOCK_SENT mock payments sent"
 else
-  c_yellow "  PROD_FAUCET_ADDRESS not set and none found in backend/.env — faucet starts empty"
-  c_yellow "  set PROD_FAUCET_ADDRESS in .dev.env to clone a starting balance"
+  c_yellow "  could not set the faucet's SFLUV balance; run ./scripts/mint-to-faucet/mint-to-faucet.sh once the stack is up"
 fi
 c_green "  faucet $FAUCET_ADDRESS_LOCAL ready (gas funded, ${TOKEN_DECIMAL_PLACES}-decimal token)"
 
 # ----------------------------------------------------------------------------
-# 6. Ponder (indexes the fork into the cloned db)
+# 6. Ponder (indexes the fork, from the block it forked at)
 # ----------------------------------------------------------------------------
 if [[ "$RUN_PONDER" -eq 1 ]]; then
   c_blue "[6/10] Ponder (:$PONDER_PORT)"
   free_port "$PONDER_PORT" ponder
 
-  # A cloned ponder index that reaches past the block the fork is pinned to
-  # makes ponder abort with "Finalized block for chain <id> cannot move
-  # backwards". Cloning before the fork (step 2) makes that impossible, but
-  # --skip-db-clone can pair a fresh fork with a clone from an earlier session.
-  #
-  # Warn rather than repair. Rewinding the watermark looks like the fix and is
-  # not: ponder_sync.intervals still claims the higher range, so ponder
-  # re-indexes blocks whose rows already exist and dies on primary-key conflicts
-  # instead ("Failed to write cached database rows"). The real remedies are
-  # re-cloning or pinning ANVIL_FORK_BLOCK, both of which are the operator's call.
-  if "${PSQL[@]}" -d "$PONDER_DB_NAME" -tAc \
-      "SELECT to_regclass('ponder_sync.intervals') IS NOT NULL;" 2>/dev/null | grep -q '^t$'; then
-    IDX_HEAD="$("${PSQL[@]}" -d "$PONDER_DB_NAME" -tAc \
-      "SELECT COALESCE(MAX(UPPER(r)), 0) FROM ponder_sync.intervals i, UNNEST(i.blocks) r WHERE i.chain_id = $CELO_CHAIN_ID;" 2>/dev/null | tr -d '[:space:]')"
-    FORK_HEAD="$(cast block-number --rpc-url "$ANVIL_RPC" 2>/dev/null || true)"
-    if [[ "${IDX_HEAD:-0}" =~ ^[0-9]+$ && "${FORK_HEAD:-}" =~ ^[0-9]+$ && "$IDX_HEAD" -gt "$FORK_HEAD" ]]; then
-      c_yellow "  cloned ponder index reaches block $IDX_HEAD but the fork is pinned at $FORK_HEAD"
-      c_yellow "  ponder will refuse to start — re-clone (drop --skip-db-clone), or set ANVIL_FORK_BLOCK=$IDX_HEAD"
-    fi
-  fi
   ensure_deps "$ROOT/ponder" ponder "$LOG_DIR/ponder-install.log"
   PONDER_ENV=(
     "DATABASE_URL=postgresql://$LOCAL_DB_USER:@$LOCAL_DB_HOST_PORT/$PONDER_DB_NAME"
@@ -1336,22 +1332,21 @@ if [[ "$RUN_PONDER" -eq 1 ]]; then
     # `ponder dev` defaults this to "public"; `ponder start` requires it stated.
     "DATABASE_SCHEMA=${PONDER_DATABASE_SCHEMA:-public}"
   )
-  [[ -n "${PONDER_START_BLOCK:-}" ]] && PONDER_ENV+=("PONDER_START_BLOCK=$PONDER_START_BLOCK")
+  # From the fork on: the mock payments are in there, and the real history
+  # before it would take hours to index.
+  [[ -n "${ANVIL_FORK_BLOCK:-}" ]] && PONDER_ENV+=("PONDER_START_BLOCK=$ANVIL_FORK_BLOCK")
   # npx ponder directly, NOT `npm run dev`: the npm script shell-sources
   # ./ponder/.env, which would override the explicit local env above (ponder's
   # own dotenv loading respects process-env precedence, so this stays local).
-  #
-  # `start`, not `dev`. The local ponder database is a clone of production, and
-  # its tables hold Berachain history that was backfilled rather than indexed —
-  # nothing can regenerate those rows. Ponder refuses to reuse a populated
-  # schema when the command is `dev`, unconditionally, because dev mode drops
-  # and recreates tables on every reload; that would destroy the backfill.
-  # `start` instead compares build ids, and the build id is a hash of
-  # {ordering, contracts, accounts, blocks} — `chains` is excluded, so pointing
-  # ponder at the anvil fork does not change it. A matching build id lets ponder
-  # attach to the existing tables and append.
+  # `start`, not `dev`, because it's what production runs.
   start_bg ponder "$ROOT/ponder" "$LOG_DIR/ponder.log" env "${PONDER_ENV[@]}" npx ponder start
-  c_yellow "  note: ponder's chain id is hardcoded to $CELO_CHAIN_ID (anvil matches); it attaches to the cloned schema and indexes forward from the configured start block"
+  # The backend reads these tables as it starts, to register for transfers, and
+  # the database is new, so wait until they're there.
+  for _ in $(seq 1 60); do
+    [[ "$("${PSQL[@]}" -d "$PONDER_DB_NAME" -c "SELECT to_regclass('public.transfer_event') IS NOT NULL AND to_regclass('public.ponder_hooks') IS NOT NULL" 2>/dev/null)" == "t" ]] \
+      && { c_green "  indexing from block ${ANVIL_FORK_BLOCK:-?}"; break; }
+    sleep 1
+  done
 else
   c_blue "[6/10] Ponder (skipped)"
 fi
@@ -1469,6 +1464,11 @@ if [[ "$RUN_BACKEND" -eq 1 ]]; then
     # Volunteer portal is on in local dev so the mobile tab and the marketing
     # site's /volunteers page are exercisable without extra setup.
     "VOLUNTEER_EVENTS_ENABLED=${VOLUNTEER_EVENTS_ENABLED:-true}"
+    # The Bulletin and chats, on so the mock posts and threads can be seen. Each
+    # is still by invitation: every mock person has one, and the menu's "make an
+    # admin" gives you one.
+    "BULLETIN_ENABLED=${BULLETIN_ENABLED:-true}"
+    "CHAT_ENABLED=${CHAT_ENABLED:-true}"
     # Shared secret with the webpage signup proxy; empty locally means forwarded
     # client IPs are ignored and signups share one rate-limit bucket, which is
     # the intended fallback.
@@ -1816,7 +1816,7 @@ while true; do
   [[ "$RUN_MOBILE" -eq 1 ]]   && echo "  expo   $EXPO_URL   (QR + logs: tmp/logs/expo.log)"
   echo
   [[ "$RUN_MOBILE" -eq 1 ]] && echo "  i) Open iOS simulator"
-  echo "  a) Set admin by email"
+  echo "  a) Make an account you signed in with an admin"
   echo "  p) Set user prank"
   if pranks_active; then
     echo "  c) Clear pranks"

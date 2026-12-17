@@ -140,13 +140,21 @@ func (a *AppService) UpdateMyOrganizationLogo(w http.ResponseWriter, r *http.Req
 // InviteOrganizationMember creates a single-use invite and emails the recipient
 // an SFLuv-branded join link.
 func (a *AppService) InviteOrganizationMember(w http.ResponseWriter, r *http.Request) {
-	org, _, userDid, ok := a.requireOrgRole(w, r, structs.OrgRoleAdmin)
+	org, role, userDid, ok := a.requireOrgRole(w, r, structs.OrgRoleAdmin)
 	if !ok {
 		return
 	}
 	var req structs.OrganizationInviteRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	// A house admin holds every administrative and CRM capability, so inviting
+	// one is making an admin, which is the superadmin's alone, as changing a
+	// member's role is.
+	if org.IsHouse && strings.TrimSpace(req.Role) == structs.OrgRoleAdmin && role != structs.OrgRoleSuperadmin {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte("only the superadmin can invite an admin"))
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))

@@ -195,9 +195,9 @@ func (a *AppService) UpdateUserRole(w http.ResponseWriter, r *http.Request) {
 //
 // Guarded by withAdmin in the router rather than by an in-handler IsAdmin check
 // like its neighbour UpdateUserRole. withAdmin is what every other /admin/users
-// route uses, it rejects before the body is read, and it honours X-Admin-Key,
-// which is how support fixes this for a merchant who cannot get far enough into
-// the app to be helped any other way.
+// route uses, and it rejects before the body is read. It is how support fixes
+// this for a merchant who cannot get far enough into the app to be helped any
+// other way. (X-Admin-Key works only in local development; see admin_key.go.)
 func (a *AppService) UpdateUserAccountType(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 	body, err := io.ReadAll(r.Body)

@@ -12,7 +12,7 @@ the repo, and was unwound; do not quietly rebuild it.
 ## How to test
 
 1. Boot the stack: `./scripts/dev-up/dev-up.sh` (see `scripts/dev-up/dev-up.md`).
-   It brings up an anvil fork, cloned databases, backend, frontend, indexer,
+   It brings up an anvil fork, databases of mock data, backend, frontend, indexer,
    and the iOS simulator, then drops into a utilities menu (admin, pranks,
    logs).
 2. Use the product. When a flow needs setup that is boring to do by hand —

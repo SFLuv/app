@@ -2,9 +2,9 @@
 // stablecoin orchestration provider behind merchant bank payouts.
 //
 // The money path is deliberately thin. A merchant's SFLUV is unwrapped on-chain
-// into USDC and sent to a Bridge "liquidation address" — a per-location Celo
-// address Bridge owns, which drains automatically to the merchant's linked bank
-// account. This package only ever creates and reads the objects around that
+// into USDC in the location's own wallet, which then sends it to a Bridge
+// "liquidation address" — a per-location Celo address Bridge owns, which drains
+// automatically to the merchant's linked bank account. This package only ever creates and reads the objects around that
 // (customers, bank accounts, liquidation addresses, drains); it never moves
 // money itself and it never sees a bank account number. Bank linking goes
 // through Plaid Link, so account numbers travel merchant → Plaid → Bridge and
@@ -520,8 +520,10 @@ func (c *Client) CreateLiquidationAddress(ctx context.Context, in CreateLiquidat
 }
 
 // Drain is one deposit into a liquidation address and its journey to the bank.
-// DepositTxHash is the on-chain hash of the merchant's withdrawTo, which is
-// how a drain is matched back to a row in our unwrap ledger.
+// DepositTxHash is the on-chain hash of the deposit: the USDC transfer from the
+// location's wallet into the liquidation address (for unwraps made before
+// that, the withdrawTo itself). It is how a drain is matched back to a row in
+// our unwrap ledger.
 type Drain struct {
 	ID            string `json:"id"`
 	State         string `json:"state"`

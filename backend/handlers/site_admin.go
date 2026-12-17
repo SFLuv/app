@@ -68,11 +68,23 @@ func (a *AppService) siteServerError(w http.ResponseWriter, what string, err err
 
 // ── Capabilities ─────────────────────────────────────────────────────────────
 
-// SiteCapabilitiesFor is what a user may edit: everything for an admin or a
-// Website editor, otherwise whichever per-part credentials they hold.
+// SiteCapabilitiesFor is what a user may edit: everything for an admin; what a
+// Website editor can do for a house organization admin or a Website editor;
+// otherwise whichever per-part credentials they hold.
+//
+// A house admin holds every administrative capability by being an admin, the
+// website ones included, so they are let through here rather than handed the
+// credentials: the credentials would outlast the role. Partner logos stay with
+// platform admins, whose routes they are.
 func (a *AppService) SiteCapabilitiesFor(ctx context.Context, userId string) structs.SiteCapabilities {
 	if a.IsAdmin(ctx, userId) {
 		return structs.SiteCapabilities{Banner: true, Financials: true, Forms: true, PastEvents: true, LiveEvents: true, Resources: true, Partners: true}
+	}
+	editor := structs.SiteCapabilities{Banner: true, Financials: true, Forms: true, PastEvents: true, LiveEvents: true, Resources: true}
+	if access, err := a.db.GetMemberAccess(ctx, userId); err != nil {
+		a.logger.Logf("error reading organization membership for %s: %s", userId, err)
+	} else if access.HouseAdmin() {
+		return editor
 	}
 	held, err := a.db.GetActiveCredentialTypesForUser(ctx, userId)
 	if err != nil {
@@ -83,7 +95,7 @@ func (a *AppService) SiteCapabilitiesFor(ctx context.Context, userId string) str
 	for _, credential := range held {
 		switch credential {
 		case structs.SiteEditorCredential:
-			return structs.SiteCapabilities{Banner: true, Financials: true, Forms: true, PastEvents: true, LiveEvents: true, Resources: true}
+			return editor
 		case structs.SiteCapabilityBanner:
 			caps.Banner = true
 		case structs.SiteCapabilityFinancials:

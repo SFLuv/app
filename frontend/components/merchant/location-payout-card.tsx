@@ -44,9 +44,10 @@ interface LocationPayoutCardProps {
 // The merchant sees three states in order — verify the business, connect a
 // bank, unwrap — and never a crypto address. The destination is provisioned by
 // the backend from Bridge the moment a bank is linked, so there is nothing for
-// them to type and nothing to get wrong. Unwrapping is signed by the
-// location's own wallet; tips, if the location has a tipping wallet, can be
-// unwrapped in the same go as a second transaction from that wallet.
+// them to type and nothing to get wrong. An unwrap is two transactions signed
+// by the location's own wallet: the SFLUV is unwrapped into that wallet, then
+// its USDC is sent to the bank address. Tips, if the location has a tipping
+// wallet, can go in the same go, the same way, from that wallet.
 // Thrown when the connection is waiting on the merchant to sign Bridge's terms.
 // Not a failure — like a Plaid exit, it means the flow paused on the person.
 // Thrown once the failure has already been shown to the merchant, so the catch
@@ -84,6 +85,10 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [tillBalance, setTillBalance] = useState<bigint | null>(null)
   const [tipBalance, setTipBalance] = useState<bigint | null>(null)
+  // USDC sitting in the location's wallets: an unwrap whose second step, the
+  // transfer to the bank address, hasn't gone through.
+  const [tillHeld, setTillHeld] = useState<bigint | null>(null)
+  const [tipHeld, setTipHeld] = useState<bigint | null>(null)
 
   const payToAddress = (location.pay_to_address || "").trim()
   const tipToAddress = (location.tip_to_address || "").trim()
@@ -139,10 +144,16 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
       if (tillWallet) {
         const b = await tillWallet.getBalance(chainConfig.tokenAddress as Address)
         if (!cancelled) setTillBalance(b)
+        const usdc = await tillWallet.getUnderlyingToken()
+        const held = usdc ? await tillWallet.getBalance(usdc) : null
+        if (!cancelled) setTillHeld(held)
       }
       if (tipWallet) {
         const b = await tipWallet.getBalance(chainConfig.tokenAddress as Address)
         if (!cancelled) setTipBalance(b)
+        const usdc = await tipWallet.getUnderlyingToken()
+        const held = usdc ? await tipWallet.getBalance(usdc) : null
+        if (!cancelled) setTipHeld(held)
       }
     }
     void read()
@@ -201,6 +212,11 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
 
   const fmt = (wei: bigint | null | undefined) =>
     wei === null || wei === undefined ? "—" : `${Number(formatUnits(wei, chainConfig.tokenDecimals)).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${chainConfig.tokenSymbol}`
+  // USDC in dollars. The token takes its decimals from USDC, its underlying
+  // token, so the same figure formats both.
+  const fmtUSD = (units: bigint) =>
+    `$${Number(formatUnits(units, chainConfig.tokenDecimals)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  const heldTotal = (tillHeld ?? 0n) + (tipWallet ? tipHeld ?? 0n : 0n)
 
   // --- actions ---------------------------------------------------------------
 
@@ -435,12 +451,16 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
   }
 
   const record = async (wallet: AppWallet, role: "payment" | "tipping", amount: bigint, receipt: TxState) => {
-    if (!receipt.hash || !wallet.address || !liquidation) return
-    // The bundler's hash is the user operation's, not the transaction's.
-    // Prefer the real one so the ledger and explorer links line up with
-    // what Bridge sees; the sweep can still reconcile by amount and time
-    // if this lookup comes back empty.
+    if (!wallet.address || !liquidation) return
+    // The bundler's hash is the user operation's, not the transaction's, and
+    // is missing altogether when the transfer landed but its answer was lost.
+    // Prefer the real one so the ledger and explorer links line up with what
+    // Bridge sees; the sweep can still reconcile by amount and time if this
+    // lookup comes back empty.
     const txHash = (await wallet.findUnwrapTxHash(liquidation.address as Address, amount)) ?? receipt.hash
+    if (!txHash) {
+      console.error("unwrap landed but neither its transaction nor its operation hash is known", { wallet: wallet.address, amount })
+    }
     await authFetch("/unwrap/record", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -455,6 +475,8 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
     })
   }
 
+  const bankLabel = currentBank ? `${currentBank.bank_name} ····${currentBank.last_4}` : "your bank"
+
   const executeUnwrap = async () => {
     if (!tillWallet || !liquidation || !parsedAmount) return
     setBusy("unwrap")
@@ -462,7 +484,17 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
     try {
       const to = liquidation.address as Address
       const tillReceipt = await tillWallet.cashOut(parsedAmount, to)
-      if (!tillReceipt || tillReceipt.error || !tillReceipt.hash) {
+      if (!tillReceipt || tillReceipt.error) {
+        if (tillReceipt?.held) {
+          // The SFLUV is unwrapped; only the transfer to the bank is missing.
+          // That is a pause, not a loss, and the card offers to finish it.
+          toast({
+            title: "Unwrapped, not sent yet",
+            description: `${fmt(parsedAmount)} was unwrapped, but sending it to ${bankLabel} didn't go through: ${tillReceipt.error}. Use "Send to bank" below to finish.`,
+            variant: "destructive",
+          })
+          return
+        }
         throw new Error(tillReceipt?.error || "The unwrap transaction could not be submitted")
       }
       await record(tillWallet, "payment", parsedAmount, tillReceipt)
@@ -470,8 +502,10 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
       let tipsNote = ""
       if (includeTips && tipWallet && tipBalance && tipBalance > 0n) {
         const tipReceipt = await tipWallet.cashOut(tipBalance, to)
-        if (!tipReceipt || tipReceipt.error || !tipReceipt.hash) {
-          tipsNote = ` Tips were not unwrapped: ${tipReceipt?.error || "transaction failed"}.`
+        if (!tipReceipt || tipReceipt.error) {
+          tipsNote = tipReceipt?.held
+            ? ` Tips were unwrapped but not sent yet: use "Send to bank" below to finish.`
+            : ` Tips were not unwrapped: ${tipReceipt?.error || "transaction failed"}.`
         } else {
           await record(tipWallet, "tipping", tipBalance, tipReceipt)
           tipsNote = ` Tips (${fmt(tipBalance)}) are on their way too.`
@@ -480,16 +514,53 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
 
       toast({
         title: "Unwrap submitted",
-        description: `${fmt(parsedAmount)} is on its way to ${currentBank ? `${currentBank.bank_name} ····${currentBank.last_4}` : "your bank"}. Expect it in 1–2 business days.${tipsNote}`,
+        description: `${fmt(parsedAmount)} is on its way to ${bankLabel}. Expect it in 1–2 business days.${tipsNote}`,
       })
       setAmountInput("")
       setIncludeTips(false)
-      await loadStatus()
-      await onUnwrapped?.()
     } catch (error) {
       toast({ title: "Unwrap failed", description: error instanceof Error ? error.message : undefined, variant: "destructive" })
     } finally {
       setBusy("")
+      // Re-read whatever happened, a partial unwrap included: the balances
+      // follow the status.
+      await loadStatus()
+      await onUnwrapped?.()
+    }
+  }
+
+  // sendHeld finishes unwraps whose USDC is still in the location's wallets,
+  // sending it on to the bank address and recording it like any other unwrap.
+  const sendHeld = async () => {
+    if (!liquidation) return
+    setBusy("unwrap")
+    const to = liquidation.address as Address
+    const legs: Array<[AppWallet | undefined, "payment" | "tipping", bigint | null]> = [
+      [tillWallet, "payment", tillHeld],
+      [tipWallet, "tipping", tipHeld],
+    ]
+    let sent = 0n
+    try {
+      for (const [wallet, role, held] of legs) {
+        if (!wallet || !held || held <= 0n) continue
+        const receipt = await wallet.finishCashOut(held, to)
+        if (!receipt || receipt.error) {
+          throw new Error(receipt?.error || "The transfer could not be submitted")
+        }
+        await record(wallet, role, held, receipt)
+        sent += held
+      }
+      toast({ title: "Sent to your bank", description: `${fmtUSD(sent)} is on its way to ${bankLabel}. Expect it in 1–2 business days.` })
+    } catch (error) {
+      toast({
+        title: sent > 0n ? `Sent ${fmtUSD(sent)}, but not the rest` : "Couldn't send it",
+        description: error instanceof Error ? error.message : undefined,
+        variant: "destructive",
+      })
+    } finally {
+      setBusy("")
+      await loadStatus()
+      await onUnwrapped?.()
     }
   }
 
@@ -788,6 +859,19 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
           {!tillWallet && <p className="text-xs text-red-600">This location&apos;s wallet isn&apos;t loaded in this session.</p>}
         </div>
       </div>
+
+      {heldTotal > 0n && (
+        <div className="mt-4 flex flex-col gap-2 rounded-lg border bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-muted-foreground">
+            <span className="font-medium text-black dark:text-white">{fmtUSD(heldTotal)} is waiting to go to your bank.</span> It was
+            unwrapped, but the transfer to {bankLabel} didn&apos;t go through.
+          </p>
+          <Button type="button" size="sm" className="shrink-0" onClick={() => void sendHeld()} disabled={busy !== ""}>
+            {busy === "unwrap" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Landmark className="mr-2 h-4 w-4" />}
+            Send to bank
+          </Button>
+        </div>
+      )}
 
       <div className="mt-4 space-y-3">
         <div className="space-y-1.5">

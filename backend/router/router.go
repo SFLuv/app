@@ -1049,9 +1049,7 @@ func AddSiteRoutes(r *chi.Mux, s *handlers.AppService) {
 // X-Admin-Key path for scripted calls, so the two behave alike.
 func withSiteEditor(capability string, handlerFunc http.HandlerFunc, s *handlers.AppService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		reqKey := r.Header.Get("X-Admin-Key")
-		envKey := os.Getenv("ADMIN_KEY")
-		if reqKey == envKey && envKey != "" {
+		if handlers.AdminKeyAccepted(r) {
 			if _, ok := r.Context().Value("userDid").(string); !ok {
 				adminId := s.GetFirstAdminId(r.Context())
 				if adminId != "" {
@@ -1110,9 +1108,7 @@ func withActiveAuth(handlerFunc http.HandlerFunc, s *handlers.AppService) http.H
 
 func withAdmin(handlerFunc http.HandlerFunc, s *handlers.AppService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		reqKey := r.Header.Get("X-Admin-Key")
-		envKey := os.Getenv("ADMIN_KEY")
-		if reqKey == envKey && envKey != "" {
+		if handlers.AdminKeyAccepted(r) {
 			if _, ok := r.Context().Value("userDid").(string); !ok {
 				adminId := s.GetFirstAdminId(r.Context())
 				if adminId != "" {

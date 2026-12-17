@@ -284,22 +284,41 @@ func (a *AppDB) ListGalleryBulletinPhotos(ctx context.Context) ([]structs.Galler
 }
 
 // GalleryEventPhoto is an event cover photo as the bot database holds it,
-// before its organization's name is read from the app database.
+// before its organizations' names are read from the app database.
 type GalleryEventPhoto struct {
-	Photo          structs.GalleryPhoto
-	OrganizationId *int64
+	Photo structs.GalleryPhoto
+	// OrganizationIds are the organizations of every event using the photo,
+	// the shown event's first.
+	OrganizationIds []int64
 }
 
-// ListGalleryEventPhotos lists every event's cover photos. A photo staged for
-// an event that was never created has no event and is not listed.
+// ListGalleryEventPhotos lists every event's cover photos, each image once. A
+// photo staged for an event that was never created has no event and is not
+// listed.
+//
+// A recurring event's later instances get copies of its cover photos (rows
+// with new ids and the same bytes), so a series held weekly would otherwise
+// show the same picture once a week. Copies are one photo here: the earliest
+// upload, labelled with its own event. Every title using it stays searchable,
+// so a search for any instance still finds it.
+//
+// Only photos whose type, size and dimensions match another's are
+// fingerprinted. A copy always matches its original on all four, and reading
+// the bytes of every photo on each refresh of the list would be the slow part.
 func (s *BotDB) ListGalleryEventPhotos(ctx context.Context) ([]GalleryEventPhoto, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT p.id, p.created_at, p.content_type, p.width, p.height,
+		SELECT p.id, p.event_id, p.created_at, p.content_type, p.width, p.height,
 			COALESCE(e.title, ''), COALESCE(e.start_at, 0)::BIGINT,
-			COALESCE(e.owner, ''), COALESCE(e.requested_by, ''), e.organization_id
+			COALESCE(e.owner, ''), COALESCE(e.requested_by, ''), e.organization_id,
+			CASE
+				WHEN COUNT(*) OVER (PARTITION BY p.content_type, p.size_bytes, p.width, p.height) > 1
+				THEN md5(p.photo_data)
+				ELSE p.id
+			END
 		FROM event_photos p
 		JOIN events e ON e.id = p.event_id
-		WHERE p.event_id IS NOT NULL;
+		WHERE p.event_id IS NOT NULL
+		ORDER BY p.created_at, p.id;
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("error listing event photos: %w", err)
@@ -307,39 +326,76 @@ func (s *BotDB) ListGalleryEventPhotos(ctx context.Context) ([]GalleryEventPhoto
 	defer rows.Close()
 
 	photos := []GalleryEventPhoto{}
+	// byImage maps an image's fingerprint to its entry in photos, and events
+	// holds the events using it.
+	byImage := map[string]int{}
+	events := map[string]map[string]bool{}
+	seenTitle := map[string]map[string]bool{}
+	seenOrg := map[string]map[int64]bool{}
 	for rows.Next() {
 		var (
-			id, contentType, title, owner, requestedBy string
-			createdAt, startAt                         int64
-			width, height                              int
-			organizationId                             *int64
+			id, eventId, contentType, title, owner, requestedBy, image string
+			createdAt, startAt                                         int64
+			width, height                                              int
+			organizationId                                             *int64
 		)
-		if err := rows.Scan(&id, &createdAt, &contentType, &width, &height, &title, &startAt, &owner, &requestedBy, &organizationId); err != nil {
+		if err := rows.Scan(&id, &eventId, &createdAt, &contentType, &width, &height, &title, &startAt, &owner, &requestedBy, &organizationId, &image); err != nil {
 			return nil, fmt.Errorf("error reading event photo: %w", err)
 		}
-		photo := structs.GalleryPhoto{
-			Key:         galleryKey(structs.GalleryStoreEvent, id),
-			Store:       structs.GalleryStoreEvent,
-			StoreId:     id,
-			Source:      structs.GallerySourceEvent,
-			Label:       title,
-			Detail:      "Cover photo",
-			TakenAt:     createdAt,
-			EventAt:     startAt,
-			ContentType: contentType,
-			Width:       width,
-			Height:      height,
+
+		index, copied := byImage[image]
+		if !copied {
+			index = len(photos)
+			byImage[image] = index
+			events[image] = map[string]bool{}
+			seenTitle[image] = map[string]bool{}
+			seenOrg[image] = map[int64]bool{}
+			photos = append(photos, GalleryEventPhoto{Photo: structs.GalleryPhoto{
+				Key:         galleryKey(structs.GalleryStoreEvent, id),
+				Store:       structs.GalleryStoreEvent,
+				StoreId:     id,
+				Source:      structs.GallerySourceEvent,
+				Label:       title,
+				Detail:      "Cover photo",
+				TakenAt:     createdAt,
+				EventAt:     startAt,
+				ContentType: contentType,
+				Width:       width,
+				Height:      height,
+			}})
 		}
-		// The event's creator staged its photos, or an admin added them later;
-		// which, the table doesn't record, so the creator is its organizer.
-		for _, organizer := range []string{owner, requestedBy} {
-			if organizer = strings.TrimSpace(organizer); organizer != "" {
-				photo.PersonIds = append(photo.PersonIds, structs.GalleryPersonRef{Id: organizer, Role: structs.GalleryRoleOrganizer})
+		events[image][eventId] = true
+		entry := &photos[index]
+
+		if trimmed := strings.TrimSpace(title); trimmed != "" && !seenTitle[image][strings.ToLower(trimmed)] {
+			seenTitle[image][strings.ToLower(trimmed)] = true
+			if copied {
+				entry.Photo.SearchText = append(entry.Photo.SearchText, trimmed)
 			}
 		}
-		photos = append(photos, GalleryEventPhoto{Photo: photo, OrganizationId: organizationId})
+		if organizationId != nil && !seenOrg[image][*organizationId] {
+			seenOrg[image][*organizationId] = true
+			entry.OrganizationIds = append(entry.OrganizationIds, *organizationId)
+		}
+		// The event's creator staged its photos, or an admin added them later;
+		// which, the table doesn't record, so the creator is its organizer. A
+		// shared photo names the organizers of every event using it.
+		for _, organizer := range []string{owner, requestedBy} {
+			if organizer = strings.TrimSpace(organizer); organizer != "" {
+				entry.Photo.PersonIds = append(entry.Photo.PersonIds, structs.GalleryPersonRef{Id: organizer, Role: structs.GalleryRoleOrganizer})
+			}
+		}
 	}
-	return photos, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for image, index := range byImage {
+		if n := len(events[image]); n > 1 {
+			photos[index].Photo.Detail = fmt.Sprintf("Cover photo · %d events", n)
+		}
+	}
+	return photos, nil
 }
 
 // GetGalleryOrganizationNames reads organizations' names by id.

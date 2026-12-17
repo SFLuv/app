@@ -24,8 +24,9 @@ import (
 //   - location_liquidation_addresses — exactly one row per location. The row is
 //     the answer to "where does this location's unwrapped USDC go", and an
 //     override replaces it rather than adding to it.
-//   - unwraps — the ledger. One row per withdrawTo, matched to Bridge's drain
-//     by transaction hash and carried through to the bank.
+//   - unwraps — the ledger. One row per unwrap, matched to Bridge's drain by
+//     the hash of its deposit into the liquidation address, and carried
+//     through to the bank.
 const MerchantPayoutSchemaDDL = `
 	CREATE TABLE IF NOT EXISTS merchant_payout_profiles (
 		owner_id            TEXT PRIMARY KEY,

@@ -2,9 +2,8 @@
 # Tops the local faucet up from any holder on the fork.
 #
 # The faucet starting empty is the single most common reason a payout scenario
-# fails for a reason unrelated to the code under test. dev-up.sh clones the
-# production balance at boot (dev-up.sh:991); this does the same thing on
-# demand, for when a run has drained it.
+# fails for a reason unrelated to the code under test. dev-up.sh gives it a
+# balance at boot; this tops it up on demand, for when a run has drained it.
 #
 # anvil forks mainnet, so impersonating a real holder costs nothing and touches
 # no live system — the transfer happens only on the local fork.
@@ -39,11 +38,9 @@ AMOUNT="${1:-$donor_bal}"
 
 # ALL_DONORS drains every holder the discovery finds, not just the richest.
 #
-# A fresh fork gives the faucet whatever the chain says today, while the cloned
-# database still carries every outstanding code from production — 1384 of them,
-# committing far more than one donor holds. Event creation checks UNALLOCATED
-# balance, so a faucet that looks funded can still refuse with a negative
-# number. Draining everything is the only way a test run gets off the ground.
+# Event creation checks UNALLOCATED balance: what the faucet holds, less every
+# unredeemed code and open workflow. A long-lived local database can commit more
+# than one donor has, so a faucet that looks funded can still refuse.
 if [[ "${ALL_DONORS:-}" == "1" ]]; then
   for candidate in $(grep -ohE '0x[a-fA-F0-9]{40}' \
         "$SFLUV_ROOT/backend/.env" "$SFLUV_ROOT/tmp/backend.dev.env" \
