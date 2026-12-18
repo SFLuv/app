@@ -192,6 +192,20 @@ function toLocalInputValue(instant: string, timezone: string): string {
   }
 }
 
+/**
+ * The instant a `datetime-local` value names in a timezone: the inverse of
+ * toLocalInputValue, so the form judges times as the server will. Within an
+ * hour across a daylight-saving change, which only decides whether the form
+ * warns first; the server has the final say.
+ */
+function instantFromLocalInput(value: string, timezone: string): number {
+  const asUtc = Date.parse(`${value}:00Z`)
+  if (Number.isNaN(asUtc)) return new Date(value).getTime()
+  const shown = toLocalInputValue(new Date(asUtc).toISOString(), timezone)
+  if (shown === "") return new Date(value).getTime()
+  return asUtc - (Date.parse(`${shown}:00Z`) - asUtc)
+}
+
 /** One chosen cover photo and how far its upload has got. */
 interface StagedPhoto {
   /** Stable across re-renders; the object URL doubles as the React key. */
@@ -495,9 +509,15 @@ export function AddVolunteerEventModal({
     if (startAtLocal === "" || endAtLocal === "") return setError("Set a start and end time.")
     if (endAtLocal <= startAtLocal) return setError("The end time must be after the start time.")
     // Mirrors the server rule; catching it here avoids a round trip for
-    // something the admin can see in the field they just filled in.
-    if (new Date(startAtLocal).getTime() < Date.now() - 5 * 60 * 1000) {
+    // something the admin can see in the field they just filled in. A new event
+    // has to start ahead of now. An edit only has to end ahead of now, so an
+    // event can be changed while it is on.
+    const cutoff = Date.now() - 5 * 60 * 1000
+    if (!editEvent && instantFromLocalInput(startAtLocal, timezone) < cutoff) {
       return setError("The start time must be in the future.")
+    }
+    if (editEvent && instantFromLocalInput(endAtLocal, timezone) < cutoff) {
+      return setError("The end time must be in the future.")
     }
     if (useCustomCutoff) {
       const live = Number(qrLiveOffsetHours)

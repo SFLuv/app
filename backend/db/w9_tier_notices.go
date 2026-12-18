@@ -242,14 +242,15 @@ func (a *AppDB) HasW9CorrectionPrompt(ctx context.Context, userID string, taxYea
 	return exists, nil
 }
 
-// ClearW9TierNotices removes every tier notice for a person and year.
+// ClearW9TierNotices removes every tier notice for a person, for the year and
+// any before it.
 //
 // Called when a filing clears. The warnings existed to get the form filed; once
 // it is in, leaving them behind would mean a modal telling somebody to do
 // something they have already done.
 func (a *AppDB) ClearW9TierNotices(ctx context.Context, userID string, taxYear int) error {
 	if _, err := a.db.Exec(ctx, `
-		DELETE FROM w9_tier_notices WHERE user_id = $1 AND tax_year = $2;
+		DELETE FROM w9_tier_notices WHERE user_id = $1 AND tax_year <= $2;
 	`, userID, taxYear); err != nil {
 		return fmt.Errorf("error clearing w9 tier notices for %s: %w", userID, err)
 	}

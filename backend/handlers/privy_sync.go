@@ -139,6 +139,12 @@ func (a *AppService) fetchPrivyUser(ctx context.Context, userDid string, appId s
 }
 
 func (a *AppService) SyncPrivyLinkedEmailsForUser(ctx context.Context, userDid string) (int, error) {
+	return a.syncPrivyUser(ctx, userDid, false)
+}
+
+// syncPrivyUser brings over the emails linked to one account. With checkWallets
+// it also reports wallets on file that the same record does not account for.
+func (a *AppService) syncPrivyUser(ctx context.Context, userDid string, checkWallets bool) (int, error) {
 	appId, appSecret, ok := a.privyManagementCredentials()
 	if !ok {
 		return 0, nil
@@ -150,6 +156,9 @@ func (a *AppService) SyncPrivyLinkedEmailsForUser(ctx context.Context, userDid s
 	}
 	if record == nil {
 		return 0, nil
+	}
+	if checkWallets {
+		a.reportUnlinkedWallets(ctx, userDid, record)
 	}
 
 	emails := extractEmailsFromPrivyUser(record)
@@ -184,7 +193,7 @@ func (a *AppService) SyncPrivyLinkedEmailsForAllUsers(ctx context.Context) error
 	totalVerified := 0
 	totalFailures := 0
 	for _, userDid := range userIds {
-		count, err := a.SyncPrivyLinkedEmailsForUser(ctx, userDid)
+		count, err := a.syncPrivyUser(ctx, userDid, true)
 		if err != nil {
 			totalFailures++
 			a.logger.Logf("error syncing Privy linked emails for user %s: %s", userDid, err)

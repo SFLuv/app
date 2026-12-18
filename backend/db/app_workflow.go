@@ -623,8 +623,9 @@ func (a *AppDB) GetImproverByUser(ctx context.Context, userId string) (*structs.
 	return getImproverByUser(ctx, a.db, userId)
 }
 
-// GetImprovers lists improvers, newest first. status ("pending", "approved",
-// "rejected") and userId narrow it when set; search matches names and email.
+// GetImprovers lists improvers, requests waiting on an admin first, then newest
+// first. status ("pending", "approved", "rejected") and userId narrow it when
+// set; search matches names and email.
 func (a *AppDB) GetImprovers(ctx context.Context, search, status, userId string, page, count int) ([]*structs.Improver, error) {
 	if page < 0 {
 		page = 0
@@ -671,6 +672,7 @@ func (a *AppDB) GetImprovers(ctx context.Context, search, status, userId string,
 		AND
 			($5 = '' OR i.user_id = $5)
 		ORDER BY
+			(i.status = 'pending') DESC,
 			i.created_at DESC
 		LIMIT $2
 		OFFSET $3;

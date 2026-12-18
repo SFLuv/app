@@ -36,6 +36,9 @@ type PayoutService struct {
 	// notify is set after construction; the notification path needs AppService,
 	// which needs this service. Nil is tolerated so tests need not wire it.
 	notify *AppService
+
+	// work counts the payouts running now, so a shutdown can wait for them.
+	work payoutWork
 }
 
 func NewPayoutService(appDb *db.AppDB, b bot.IBot, provider w9provider.Provider, appLogger *logger.LogCloser, chainID int64) *PayoutService {
@@ -214,6 +217,12 @@ var ErrPayoutInFlight = errors.New("an attempt at this payout is already under w
 // the chain call happens after the transaction commits, because a transfer that
 // takes two minutes must not hold a database lock for two minutes.
 func (p *PayoutService) Pay(ctx context.Context, req PayoutRequest) (*PayoutResult, error) {
+	ctx, end, ok := p.begin(ctx)
+	if !ok {
+		return nil, ErrPayoutsStopping
+	}
+	defer end()
+
 	if req.AmountBase == nil || req.AmountBase.Sign() <= 0 {
 		return nil, fmt.Errorf("payout amount must be positive")
 	}
@@ -251,6 +260,30 @@ func (p *PayoutService) Pay(ctx context.Context, req PayoutRequest) (*PayoutResu
 	}
 	rearmed := false
 
+	retry := db.PayoutRetry{
+		UserID: userID, RecipientAddress: recipient, AmountBase: req.AmountBase.String(), TaxYear: taxYear,
+	}
+
+	// A retry of a payout that was refused for want of a form. The refusal was
+	// true when it was made, not forever: the form may be in now, or the held
+	// payment that caused it gone out. So it is decided again, and paid, held or
+	// refused on today's answer. Reporting the old refusal instead meant nobody
+	// refused once was ever paid for that code or bounty.
+	if !created && row.State == db.PayoutStateCancelled {
+		ok, rearmErr := p.appDb.RearmRefusedPayout(ctx, row.ID, retry)
+		if rearmErr != nil {
+			return nil, rearmErr
+		}
+		if !ok {
+			return nil, bot.Unconfirmed(fmt.Errorf("payout %d: %w", row.ID, ErrPayoutInFlight))
+		}
+		rearmed = true
+		decision, created, err = p.recordAndDecide(ctx, row, req.AmountBase, userID, taxYear, true)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// A retry of a payout that failed. Reporting the failed row as settled —
 	// which the branch below used to do — answered success with nothing sent,
 	// and the caller marked the work paid. Instead: a failure recorded as "not
@@ -258,7 +291,7 @@ func (p *PayoutService) Pay(ctx context.Context, req PayoutRequest) (*PayoutResu
 	// failed row predates that marker and may record a send whose outcome was
 	// never known, so it is refused until an admin has checked the chain.
 	if !created && row.State == db.PayoutStateFailed {
-		ok, rearmErr := p.appDb.RearmFailedPayout(ctx, row.ID)
+		ok, rearmErr := p.appDb.RearmFailedPayout(ctx, row.ID, retry)
 		if rearmErr != nil {
 			return nil, rearmErr
 		}
@@ -301,12 +334,8 @@ func (p *PayoutService) Pay(ctx context.Context, req PayoutRequest) (*PayoutResu
 	// An existing row that already settled is the retry case: report what
 	// happened the first time rather than paying again.
 	//
-	// Blocked must be carried through, not just Escrowed. A refused payout
-	// leaves a cancelled row and hands the redemption code back, so the same
-	// code WILL be presented again — that is the design. Omitting Blocked here
-	// made that second attempt look like a plain success: the caller answered
-	// HTTP 200 and sent nothing, telling a volunteer they had been paid when
-	// they had not. Found by the threshold-crossing test on 2026-08-19.
+	// Blocked must be carried through, not just Escrowed: a refused row reported
+	// as a plain success tells a volunteer they have been paid when they have not.
 	if !created && row.State != db.PayoutStatePending {
 		return &PayoutResult{
 			LedgerID: row.ID, State: row.State, TxHash: row.TxHash,
@@ -348,6 +377,11 @@ func (p *PayoutService) Pay(ctx context.Context, req PayoutRequest) (*PayoutResu
 	p.onPayoutAfterTINMismatch(ctx, userID, taxYear)
 
 	txHash, err := p.transfer(ctx, row.ID, recipient, req.AmountBase)
+
+	// What happened to the money is written down whether or not the caller is
+	// still waiting to hear it.
+	ctx, cancel := bookkeepingContext(ctx)
+	defer cancel()
 	if err != nil {
 		if !bot.ShouldRevertRedemption(err) {
 			// Submitted, outcome unknown: the money may be out. The row stays
@@ -371,13 +405,21 @@ func (p *PayoutService) Pay(ctx context.Context, req PayoutRequest) (*PayoutResu
 		return nil, err
 	}
 	if err := p.appDb.MarkPayoutPaid(ctx, row.ID, txHash, time.Now().UTC().Year()); err != nil {
-		return nil, err
+		// The money is out. Only the sweep may conclude otherwise.
+		return nil, bot.Unconfirmed(err)
 	}
 
 	return &PayoutResult{
 		LedgerID: row.ID, State: db.PayoutStatePaid, TxHash: txHash,
 		TaxYear: taxYear, AmountBase: req.AmountBase,
 	}, nil
+}
+
+// bookkeepingContext is for recording what a send did. A send can outlast the
+// request that asked for it, and giving up on the record because the caller
+// gave up on the answer is how a payout ends up sent with nothing to say so.
+func bookkeepingContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 }
 
 // recordAndDecide writes the ledger row and settles the escrow question inside
@@ -548,7 +590,10 @@ func (p *PayoutService) transfer(ctx context.Context, ledgerID int64, recipient 
 	if err != nil {
 		return "", fmt.Errorf("error sending payout: %w", err)
 	}
-	if err := p.appDb.RecordPayoutTxHash(ctx, ledgerID, txHash, p.chainID); err != nil {
+	recordCtx, recordCancel := bookkeepingContext(ctx)
+	err = p.appDb.RecordPayoutTxHash(recordCtx, ledgerID, txHash, p.chainID)
+	recordCancel()
+	if err != nil {
 		// The transfer is out; only the bookkeeping failed. Never "not sent".
 		return txHash, bot.Unconfirmed(fmt.Errorf("payout sent as %s but its hash could not be recorded: %w", txHash, err))
 	}
