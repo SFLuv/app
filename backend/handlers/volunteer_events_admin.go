@@ -61,17 +61,19 @@ func parseLocalWallClock(value string, timezone string) (int64, error) {
 	return 0, fmt.Errorf("time must look like 2026-08-06T13:00:00")
 }
 
-// validateVolunteerEventRequest normalizes and checks a create request,
-// returning a message safe to show the admin.
-// defaultQRGracePeriod is how long after an event ends its codes stay
-// redeemable when no explicit cutoff is given. Someone still in the queue when
-// an event wraps up should not lose their reward to the clock.
-// A month either side. Wide enough for anything an event legitimately needs,
-// narrow enough that a typo in an hours field cannot mint codes redeemable for
-// a year.
+// maxQRWindowHours bounds the redemption window: a month either side. Wide
+// enough for anything an event legitimately needs, narrow enough that a typo in
+// an hours field cannot mint codes redeemable for a year.
 const maxQRWindowHours = 24 * 30
 
-func validateVolunteerEventRequest(req *structs.VolunteerEventCreateRequest) (startAt int64, endAt int64, until *int64, qrWindow structs.QRWindowRule, errMsg string) {
+// eventTimingSkew absorbs clock skew and the seconds between filling in the
+// form and submitting it.
+const eventTimingSkew = 5 * time.Minute
+
+// validateVolunteerEventRequest normalizes and checks a create or edit request,
+// returning a message safe to show the admin. editing relaxes the start time:
+// see the timing rule below.
+func validateVolunteerEventRequest(req *structs.VolunteerEventCreateRequest, editing bool) (startAt int64, endAt int64, until *int64, qrWindow structs.QRWindowRule, errMsg string) {
 	req.Title = strings.TrimSpace(req.Title)
 	req.Description = strings.TrimSpace(req.Description)
 	req.Timezone = strings.TrimSpace(req.Timezone)
@@ -97,11 +99,20 @@ func validateVolunteerEventRequest(req *structs.VolunteerEventCreateRequest) (st
 		return 0, 0, nil, structs.QRWindowRule{}, "end must be after start"
 	}
 
-	// An event in the past cannot be attended, and its codes would already be
-	// live — a small grace window absorbs clock skew and the seconds between
-	// filling the form and submitting it.
-	if startAt < time.Now().Add(-5*time.Minute).Unix() {
+	// A new event in the past cannot be attended, and its codes would already be
+	// live, so it has to start ahead of now.
+	//
+	// An edit does not: organizers fix a room or raise the cap while the event is
+	// on, and a future start would refuse every edit from the moment it began.
+	// Its end still has to be ahead of now. Ended occurrences cannot be edited,
+	// so an edit that moved the end into the past would lock the event with the
+	// mistake in it.
+	cutoff := time.Now().Add(-eventTimingSkew).Unix()
+	if !editing && startAt < cutoff {
 		return 0, 0, nil, structs.QRWindowRule{}, "start must be in the future"
+	}
+	if editing && endAt < cutoff {
+		return 0, 0, nil, structs.QRWindowRule{}, "end must be in the future"
 	}
 
 	// The redemption window, as offsets from this occurrence. Both absent is the
@@ -242,7 +253,7 @@ func (a *AppService) AdminCreateVolunteerEvent(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	startAt, endAt, until, qrWindow, errMsg := validateVolunteerEventRequest(&req)
+	startAt, endAt, until, qrWindow, errMsg := validateVolunteerEventRequest(&req, false)
 	if errMsg == "" {
 		errMsg = a.validateVolunteerLocation(r.Context(), req.LocationId)
 	}
@@ -860,7 +871,7 @@ func (a *AppService) notifyVolunteerFundingShortfall(ctx context.Context, eventI
 func (a *AppService) applyVolunteerEventEdit(
 	ctx context.Context, eventId string, req *structs.VolunteerEventCreateRequest,
 ) (int, string) {
-	startAt, endAt, until, qrWindow, errMsg := validateVolunteerEventRequest(req)
+	startAt, endAt, until, qrWindow, errMsg := validateVolunteerEventRequest(req, true)
 	if errMsg == "" {
 		errMsg = a.validateVolunteerLocation(ctx, req.LocationId)
 	}
