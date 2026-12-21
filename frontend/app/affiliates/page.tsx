@@ -180,6 +180,7 @@ export default function AffiliatesPage() {
         unallocatedBalance={Number.MAX_SAFE_INTEGER}
         submitLabel="Submit changes"
         surveysScope="/affiliates"
+        layout="steps"
       />
 
       <AddVolunteerEventModal
@@ -193,6 +194,7 @@ export default function AffiliatesPage() {
         unallocatedBalance={Number.MAX_SAFE_INTEGER}
         submitLabel="Submit request"
         surveysScope="/affiliates"
+        layout="steps"
       />
 
       {/* The same section tabs as the Admin Panel's Events tab. */}
