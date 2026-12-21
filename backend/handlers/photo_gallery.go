@@ -222,9 +222,11 @@ func (s *BotService) photoGalleryList(ctx context.Context) ([]photoGalleryEntry,
 	orgIds := []int64{}
 	seenOrg := map[int64]bool{}
 	for _, event := range events {
-		if event.OrganizationId != nil && !seenOrg[*event.OrganizationId] {
-			seenOrg[*event.OrganizationId] = true
-			orgIds = append(orgIds, *event.OrganizationId)
+		for _, id := range event.OrganizationIds {
+			if !seenOrg[id] {
+				seenOrg[id] = true
+				orgIds = append(orgIds, id)
+			}
 		}
 	}
 	orgNames, err := s.appDb.GetGalleryOrganizationNames(ctx, orgIds)
@@ -236,9 +238,17 @@ func (s *BotService) photoGalleryList(ctx context.Context) ([]photoGalleryEntry,
 	photos = append(photos, workflow...)
 	for _, event := range events {
 		photo := event.Photo
-		if event.OrganizationId != nil {
-			if name := strings.TrimSpace(orgNames[*event.OrganizationId]); name != "" {
+		// The shown event's organization is in the detail line. A cover photo
+		// shared by other organizations' events is found by their names too.
+		for i, id := range event.OrganizationIds {
+			name := strings.TrimSpace(orgNames[id])
+			if name == "" {
+				continue
+			}
+			if i == 0 {
 				photo.Detail = photo.Detail + " · " + name
+			} else {
+				photo.SearchText = append(photo.SearchText, name)
 			}
 		}
 		photos = append(photos, photo)
@@ -285,7 +295,8 @@ func (s *BotService) photoGalleryList(ctx context.Context) ([]photoGalleryEntry,
 		}
 		photo.PersonIds = nil
 
-		haystack := []string{photo.Label, photo.Detail, photo.Caption}
+		haystack := append([]string{photo.Label, photo.Detail, photo.Caption}, photo.SearchText...)
+		photo.SearchText = nil
 		for _, person := range photo.People {
 			haystack = append(haystack, person.Name, person.Email)
 		}

@@ -236,10 +236,8 @@ type setCRMPermissionsRequest struct {
 //
 // House admins and the superadmin may call it, with two limits:
 //   - CRM admin changes only by the superadmin's hand, granted or taken away;
-//   - an admin already holds every other CRM capability, so for an admin the
-//     only thing to store is CRM admin itself.
-//
-// The superadmin holds everything and has nothing to configure.
+//   - it configures members only. Admins and the superadmin hold every CRM
+//     capability, CRM admin included, and have nothing to configure.
 func (a *AppService) SetOrganizationMemberCRM(w http.ResponseWriter, r *http.Request) {
 	org, role, actor, ok := a.requireOrgRole(w, r, structs.OrgRoleAdmin)
 	if !ok {
@@ -276,16 +274,9 @@ func (a *AppService) SetOrganizationMemberCRM(w http.ResponseWriter, r *http.Req
 	case "":
 		http.Error(w, "they're not a member of this organization", http.StatusNotFound)
 		return
-	case structs.OrgRoleSuperadmin:
-		http.Error(w, "the superadmin already holds every CRM permission", http.StatusBadRequest)
+	case structs.OrgRoleSuperadmin, structs.OrgRoleAdmin:
+		http.Error(w, "admins already hold every CRM permission; change their role first", http.StatusBadRequest)
 		return
-	case structs.OrgRoleAdmin:
-		for _, capability := range req.Granted {
-			if capability != structs.CapCRMAdmin {
-				http.Error(w, "admins already hold every CRM permission except CRM admin", http.StatusBadRequest)
-				return
-			}
-		}
 	}
 
 	_, err = a.db.SetMemberCRMPermissions(r.Context(), org.Id, req.UserId, req.Granted, actor, role == structs.OrgRoleSuperadmin)

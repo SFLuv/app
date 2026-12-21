@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Pushes every cloned event's QR redemption window into the future.
+# Pushes every local event's QR redemption window into the future.
 #
-# Databases are restored from production dumps, so every event's window is
-# already in the past and every redemption returns "code expired" — a failure
-# that looks like broken redemption code and is not.
+# Local databases are kept between boots, so after a while every event's window
+# is in the past and every redemption returns "code expired" — a failure that
+# looks like broken redemption code and is not.
 #
 # The window, per db/faucet_bot.go: redemption opens at COALESCE(qr_live_at,
 # start_at) and closes at expiration, all epoch seconds. This opens the window

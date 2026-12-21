@@ -1,12 +1,11 @@
 # dev-up
 
 Boots the entire local dev stack — the lynchpin of the testing process. One
-command brings up: an anvil fork of Celo (chain id 42220), local clones of the
-production databases, the Go backend, the Next.js frontend, the public
-marketing site, the Ponder indexer, and the Expo dev server with the iOS
-simulator. After boot it drops into an interactive menu: open the simulator,
-set an admin by email, set/clear user pranks (act as another user), tail logs,
-quit.
+command brings up: an anvil fork of Celo (chain id 42220), local databases full
+of mock data, the Go backend, the Next.js frontend, the public marketing site,
+the Ponder indexer, and the Expo dev server with the iOS simulator. After boot
+it drops into an interactive menu: open the simulator, make your account an
+admin, set/clear user pranks (act as another user), tail logs, quit.
 
 Configuration comes from `.dev.env` at the repo root (auto-created from
 `.dev.env.example`). Logs live in `tmp/logs/`. Ctrl-C stops everything.
@@ -14,12 +13,42 @@ Configuration comes from `.dev.env` at the repo root (auto-created from
 ```
 ./scripts/dev-up/dev-up.sh                  # boot everything, then the menu
 ./scripts/dev-up/dev-up.sh --no-mobile      # skip Expo and the simulator
-./scripts/dev-up/dev-up.sh --skip-db-clone  # reuse already-cloned local DBs
+./scripts/dev-up/dev-up.sh --fresh-db       # rebuild the mock data from scratch
 ./scripts/dev-up/dev-up.sh menu             # just the utilities menu, boots nothing
 ```
 
 Other flags: `--no-frontend`, `--no-webpage`, `--no-backend`, `--no-ponder`,
 `--mobile-branch <b>`.
+
+## The data is made up
+
+Nothing here reads production. `backend/cmd/mockdata` builds the schema and
+fills it: about two dozen invented people, five organizations, shops on the
+map, events past and upcoming, workflows in every state, earnings at each W-9
+tier, bulletin posts, chats, support requests, a CRM and partners. Emails are
+at example.com, phone numbers are 555-01xx, pictures are drawn by the code, and
+nobody holds a key to any of the wallets. The faucet starts with 250,000 SFLUV
+on the local chain and pays some of them, so wallets open on a balance and a
+history.
+
+1. **It stays between boots.** What you change is still there next time.
+   `--fresh-db` rebuilds it; do that when the dates have gone stale, since
+   they're counted from the day it was built.
+2. **To get in as yourself**, sign in at https://localhost:3000, then choose
+   "make an account you signed in with an admin" in the menu. It also puts you
+   in the house organization, which opens the CRM.
+3. **To see the app as somebody else**, set a prank and search for "mock".
+   Mina Okafor runs SFLuv, Rosa Delgado runs a community garden, June Park owns
+   two shops, Ada Nwosu is an improver, Hana Sato volunteers.
+4. **To add to it**, edit `backend/cmd/mockdata`. It goes through the same
+   database functions the app does, so it has to follow the app's rules. Bump
+   `Marker` in `main.go` and everyone's databases rebuild on their next boot.
+   Never paste in real people's details.
+
+dev-up used to clone production. The first boot after that changed finds the
+old copies (databases and `tmp/dumps`), asks, and deletes them. It also says so
+if `.dev.env` still has a production login in it (`PROD_DB_*`): delete those
+lines.
 
 ## The frontend is served from a production build
 

@@ -22,7 +22,6 @@ import { useApp } from "@/context/AppProvider"
 import { useToast } from "@/hooks/use-toast"
 import { CapabilityPicker } from "@/components/organization/capability-picker"
 import { CrmPermissionPicker } from "@/components/organization/crm-permission-picker"
-import { CRM_CAP } from "@/types/crm"
 import type {
   CapabilityGroup,
   MemberPermissions,
@@ -96,8 +95,9 @@ export function MemberConfigModal({
   administrativeEndpoint?: string
   /**
    * The CRM section, house organization only. Like the administrative one it
-   * is never inherited and is written to its own endpoint; unlike it, house
-   * admins configure it, and only the superadmin may change CRM admin.
+   * is never inherited by a member and is written to its own endpoint; unlike
+   * it, house admins configure it, and only the superadmin may change CRM
+   * admin. Admins hold all of it.
    */
   crm?: CapabilityGroup
   canEditCrm?: boolean
@@ -131,16 +131,10 @@ export function MemberConfigModal({
   const isSuperadmin = member?.role === "superadmin"
   // An admin is unrestricted whatever the table says, so the tree is hidden
   // rather than shown ticked — showing it would invite somebody to untick a
-  // box that has no effect.
+  // box that has no effect. In SFLuv that goes for the administrative and CRM
+  // sections too: an admin holds every one of those as well.
   const showCapabilities = role === "member" && !isSuperadmin
   const showCrm = Boolean(crm && canEditCrm && crmEndpoint)
-
-  // An admin holds every CRM permission but CRM admin, so CRM admin is the only
-  // key that means anything to store for one.
-  const crmToSend = (): string[] => {
-    if (role === "admin") return crmGranted.has(CRM_CAP.admin) ? [CRM_CAP.admin] : []
-    return Array.from(crmGranted)
-  }
 
   const dirty = useMemo(() => {
     if (!member || !permissions) return false
@@ -198,10 +192,10 @@ export function MemberConfigModal({
         }
       }
 
-      // Its own endpoint, and sent whatever the role is: administrative grants
-      // are not inherited and an admin does not get them by being an admin, so
-      // this is the one set that still means something for an org admin.
-      if (administrativeEndpoint && canEditAdministrative) {
+      // Its own endpoint, and only for a member: an admin holds every
+      // administrative permission, and the endpoint refuses a set for one.
+      // Sent after the role, so a demotion lands before the set is judged.
+      if (role === "member" && administrativeEndpoint && canEditAdministrative) {
         const res = await authFetch(administrativeEndpoint, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -217,15 +211,15 @@ export function MemberConfigModal({
         }
       }
 
-      // Sent after the role, so the server judges the set against the role the
-      // member now has. Only when something CRM-related changed: an admin who
-      // is not the superadmin re-sending somebody's CRM admin unchanged is
-      // fine, but there is no reason to write what did not move.
+      // Only for a member, for the same reason, and after the role. Only when
+      // something CRM-related changed: an admin who is not the superadmin
+      // re-sending somebody's CRM admin unchanged is fine, but there is no
+      // reason to write what did not move.
       const crmBefore = new Set(permissions?.crm_granted ?? [])
-      const crmAfter = crmToSend()
+      const crmAfter = Array.from(crmGranted)
       const crmChanged =
         role !== member.role || crmBefore.size !== crmAfter.length || crmAfter.some((key) => !crmBefore.has(key))
-      if (showCrm && crmEndpoint && crmChanged) {
+      if (role === "member" && showCrm && crmEndpoint && crmChanged) {
         const res = await authFetch(crmEndpoint, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -303,7 +297,9 @@ export function MemberConfigModal({
               </Select>
               <p className="text-xs text-muted-foreground">
                 {role === "admin"
-                  ? "Admins have full access to everything the organization holds, and can invite and remove members."
+                  ? administrative || crm
+                    ? "Admins have full access to everything the organization holds, every administrative and CRM permission included, and can invite and remove members."
+                    : "Admins have full access to everything the organization holds, and can invite and remove members."
                   : "Members get only the capabilities ticked below."}
               </p>
             </div>
@@ -358,13 +354,10 @@ export function MemberConfigModal({
           </div>
         )}
 
-          {/*
-          Outside the role branch on purpose. Administrative grants are never
-          inherited, so a superadmin does not hold them by being a superadmin —
-          which means the superadmin's own row is exactly where somebody has to
-          be able to grant them. Putting this inside the "members only" branch
-          would have quietly removed the only way to give the house superadmin
-          protocol access.
+        {/*
+          Outside the role branch so the superadmin's own row says what they
+          hold. Admins and the superadmin hold every administrative permission
+          by role; a member holds only what is ticked here.
         */}
         {administrative && canEditAdministrative && (
             <>
@@ -372,34 +365,40 @@ export function MemberConfigModal({
               <div className="space-y-2">
                 <Label className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
                   {administrative.label} — SFLuv only
-                  <InfoTip>Granted one at a time and never inherited, so an admin does not hold these by being an admin.</InfoTip>
+                  <InfoTip>Admins hold all of these. A member holds only what is ticked here; nothing is inherited.</InfoTip>
                 </Label>
-                <div className="space-y-2">
-                  {administrative.capabilities.map((capability) => (
-                    <label
-                      key={capability.key}
-                      className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 hover:bg-muted/40"
-                    >
-                      <Checkbox
-                        className="mt-0.5"
-                        checked={adminGranted.has(capability.key)}
-                        disabled={saving}
-                        onCheckedChange={(checked) => {
-                          const next = new Set(adminGranted)
-                          if (checked === true) next.add(capability.key)
-                          else next.delete(capability.key)
-                          setAdminGranted(next)
-                        }}
-                      />
-                      <span className="min-w-0">
-                        <span className="flex items-center gap-1.5 text-sm font-medium text-black dark:text-white">
-                          {capability.label}
-                          {capability.hint ? <InfoTip>{capability.hint}</InfoTip> : null}
+                {isSuperadmin || role === "admin" ? (
+                  <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
+                    {isSuperadmin ? "The superadmin holds" : "Admins hold"} every administrative permission.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {administrative.capabilities.map((capability) => (
+                      <label
+                        key={capability.key}
+                        className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 hover:bg-muted/40"
+                      >
+                        <Checkbox
+                          className="mt-0.5"
+                          checked={adminGranted.has(capability.key)}
+                          disabled={saving}
+                          onCheckedChange={(checked) => {
+                            const next = new Set(adminGranted)
+                            if (checked === true) next.add(capability.key)
+                            else next.delete(capability.key)
+                            setAdminGranted(next)
+                          }}
+                        />
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1.5 text-sm font-medium text-black dark:text-white">
+                            {capability.label}
+                            {capability.hint ? <InfoTip>{capability.hint}</InfoTip> : null}
+                          </span>
                         </span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -410,7 +409,7 @@ export function MemberConfigModal({
             <div className="space-y-2">
               <Label className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
                 {crm.label} — SFLuv only
-                <InfoTip>Never inherited: a member has no CRM until it is granted here.</InfoTip>
+                <InfoTip>Admins hold all of it. Never inherited: a member has no CRM until it is granted here.</InfoTip>
               </Label>
               {isSuperadmin ? (
                 <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">

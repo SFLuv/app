@@ -60,6 +60,7 @@ export function MemberDirectory({
   endpoints,
   canManage,
   canEditRoles,
+  canInviteAdmin,
   currentUserId,
   onTransferSuperadmin,
   onChanged,
@@ -75,6 +76,8 @@ export function MemberDirectory({
   canManage: boolean
   /** Change member/admin. Superadmin-only in an organization's own settings. */
   canEditRoles: boolean
+  /** Offer "Admin" on an invite. Superadmin-only in SFLuv's own settings. */
+  canInviteAdmin?: boolean
   currentUserId?: string
   onTransferSuperadmin?: (member: OrganizationMember) => void
   onChanged: () => void
@@ -295,6 +298,7 @@ export function MemberDirectory({
         onOpenChange={setAddOpen}
         endpoints={endpoints}
         catalog={catalog}
+        canInviteAdmin={canInviteAdmin}
         onInvited={onChanged}
       />
 

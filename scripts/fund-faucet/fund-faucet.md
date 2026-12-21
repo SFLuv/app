@@ -1,7 +1,7 @@
 # fund-faucet
 
-Tops the local faucet up with SFLUV from another holder on the fork — the same
-thing dev-up does at boot, on demand, for when testing has drained it. An empty
+Tops the local faucet up with SFLUV from another holder on the fork, for when
+testing has drained the balance dev-up gave it. An empty
 faucet is the single most common reason a payout fails for a reason unrelated
 to the code being tested.
 

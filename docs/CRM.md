@@ -33,8 +33,9 @@ They're stored in `organization_member_permissions` under `role_type = 'crm'` an
 | `crm.admin` | View the CRM as someone else (warp); hold records nobody owns |
 
 - Platform admins hold everything, through `HasOrgCapability`'s admin bypass.
-- House admins hold everything except `crm.admin`. The superadmin holds all of it and is the only one who grants or removes
-  `crm.admin` (`SetOrganizationMemberCRM`). Members hold only what's granted; nothing is inherited.
+- House admins and the superadmin hold all of it, `crm.admin` included, as they hold every administrative permission.
+  Only the superadmin grants or removes a member's `crm.admin` (`SetOrganizationMemberCRM`), and only the superadmin
+  makes an admin, by role change or by invite. Members hold only what's granted; nothing is inherited.
 - Partner organizations' members hold nothing. CRM permissions are never carried on an invite.
 
 ## Records and sharing

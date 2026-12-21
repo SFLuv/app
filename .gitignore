@@ -9,8 +9,8 @@
 # go.sum is deliberately NOT ignored. It is Go's checksum file: it pins the exact
 # bytes of every dependency, which is the whole point of fixing a dependency
 # vulnerability — without it a build cannot verify it got what was intended.
-# Ignoring it also broke deploys, because update-production-backend.sh runs a
-# bare `go build`, and with a stale or absent go.sum that fails outright on
+# Ignoring it also breaks deploys: they run a bare `go build`, and with a stale or
+# absent go.sum that fails outright on
 # "missing go.sum entry" the moment go.mod changes.
 tmp/*/go.sum
 tmp/*/*/go.sum
@@ -40,3 +40,6 @@ tmp/
 
 # Ponder codegen output at the repo root.
 /generated/
+
+# Internal reports. This repository is public, so they stay local.
+/reports/
