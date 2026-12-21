@@ -23,7 +23,9 @@ re-checked live on every request.
    account signed in. Only pressing **Allow** hands the Privy access token, the
    one-time `login_state` and `"approved": true` to the backend
    `POST /oauth/mcp/complete`. Being signed in already is not an answer, and the
-   backend refuses a completion without one (`approval_required`).
+   backend refuses a completion without one (`approval_required`). Connections
+   made before this step existed were disconnected by migration 1.100, and
+   connect again through it.
 5. The backend verifies the Privy token, enforces **active + admin**, mints a
    single-use authorization code bound to that admin's DID, and returns the URL
    to redirect back to the agent.
