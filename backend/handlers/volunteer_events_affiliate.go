@@ -62,7 +62,7 @@ func (a *AppService) AffiliateRequestVolunteerEvent(w http.ResponseWriter, r *ht
 		return
 	}
 
-	startAt, endAt, until, qrWindow, errMsg := validateVolunteerEventRequest(&req)
+	startAt, endAt, until, qrWindow, errMsg := validateVolunteerEventRequest(&req, false)
 	if errMsg == "" {
 		errMsg = a.validateVolunteerLocation(r.Context(), req.LocationId)
 	}
@@ -732,7 +732,7 @@ func (a *AppService) AffiliateUpdateVolunteerEvent(w http.ResponseWriter, r *htt
 
 	// Validate before parking it, so an admin is never asked to approve
 	// something that cannot be applied.
-	_, _, _, _, errMsg := validateVolunteerEventRequest(&req)
+	_, _, _, _, errMsg := validateVolunteerEventRequest(&req, true)
 	if errMsg == "" {
 		errMsg = a.validateVolunteerLocation(r.Context(), req.LocationId)
 	}

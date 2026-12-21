@@ -3026,6 +3026,31 @@ var schemaMigrations = []SchemaMigration{
 			return migrateCRMCalendarContacts(ctx, pools)
 		},
 	},
+	{
+		Version:     "1.100",
+		Description: "agent connections: those made before the Allow step are disconnected, and connect again through it",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateDisconnectUnapprovedAgents(ctx, pools)
+		},
+	},
+}
+
+// migrateDisconnectUnapprovedAgents ends every agent connection made before the
+// sign-in page asked for Allow. Signing in used to be enough to connect, so
+// nobody chose to hand any of these out. Both /mcp and /mcp/crm issue from
+// these tables. An agent that is still wanted signs in again and is asked.
+//
+// Unused sign-in codes go too: they were issued the old way, and an agent
+// holding one could still trade it for a token while it lasts.
+func migrateDisconnectUnapprovedAgents(ctx context.Context, pools *MigrationPools) error {
+	if _, err := pools.App.Exec(ctx, `
+		UPDATE admin_mcp_oauth_tokens SET revoked_at = NOW() WHERE revoked_at IS NULL;
+		UPDATE admin_mcp_oauth_refresh_tokens SET revoked_at = NOW() WHERE revoked_at IS NULL;
+		UPDATE admin_mcp_oauth_auth_codes SET used_at = NOW() WHERE used_at IS NULL;
+	`); err != nil {
+		return fmt.Errorf("error disconnecting agent connections: %w", err)
+	}
+	return nil
 }
 
 // migrateW9TINMismatchCount adds the count of failed TIN matches per filing.

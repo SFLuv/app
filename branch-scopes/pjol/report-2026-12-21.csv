@@ -1,0 +1,22 @@
+CONTRACTOR NAME:,PJ O'Leary,,,,,
+SERVICE/TITLE:,,,,,,
+INVOICE DATE:,2026-12-21,,,,,
+SERVICE PERIOD: ,2026-12-14 to 2026-12-21,,,,,
+HOURLY RATE:,,,,,,
+% SFLUV,10.00%,,,,,
+,,,,,,
+DATE,,DESCRIPTION,,HOURS                ( input numbers only),,AMOUNT BILLED
+2026-12-14,,"The dev meeting, 12:30-13:30, with last week's record closed, the unwrap made two steps, a recurring event's cover photo shown once in the gallery and house admins given every administrative and CRM permission done inside it; house admins committed after it (0.03 measured + 1.00 stated)",,1.03,,0.00
+2026-12-15,,"A review of the hosting setup: the admin key refused in production, dependency alerts turned on, the old deploy script removed and the hosting docs brought up to date; dependencies updated in the backend, frontend and indexer; this week's record started (0.94 measured)",,0.94,,0.00
+2026-12-17,,"The week's earlier work committed to app #258, with main merged in; local development on invented mock data; dependency updates in four repositories with a routine to keep them current (app #261, webpage #7, studio #2, mobile #20 and #21); error screens that keep the app's frame; a pass over the whole platform and eight fixes from it to payouts, wallets, events, key rotation, agent connections and the web wallet (app #262), with the phone app's unconfirmed-payment screen (mobile #22); event edits while an event is on; pending improver requests listed first; configuration of the services these changes depend on, between prompts (3.48 measured + 3.45 stated)",,6.93,,0.00
+2026-12-19,,"Ticked boxes in the member permissions dialog kept until saved; a member's access looked into, found in order (0.14 measured)",,0.14,,0.00
+2026-12-20,,"The organization event form made a stepper: four layouts mocked up, redone in three steps, then built into the app with a review screen and checked in a browser; the week's hours read out. Straight through 11:16-13:04 (0.97 measured + 0.82 stated)",,1.79,,0.00
+2026-12-21,,"The stepper and the member dialog fix committed and pushed to app #262; Sunday recorded straight through; what's left before and after merging #262 checked; agent connections made before the Allow step disconnected by migration 1.100, checked on a throwaway database; this week closed and reported. Before noon (0.49 measured)",,0.49,,0.00
+,,,,,,0.00
+,,,,,,
+ TOTAL: ,,,,11.32,, $ -
+PAYMENT IN SFLUV,,,,,, $ -
+PAYMENT IN USD,,,,,, $ -
+,,,,,,
+METHOD:,,"6.045h measured from PJ's session-transcript timestamps, clustered into sittings on a 30-minute gap, across every SFLUV Claude project's transcripts, checked against file save times and PJ's commits, checkouts and pull requests in every SFLUV repo on this machine. 5.272h stated by the contractor: the Dec 14 dev meeting (1.000h), Dec 17's time between prompts, 10:18:55-10:20:56 and 13:31:56-16:56:51 (3.449h), and Dec 20's, 11:40:33-12:29:55 (0.823h). 11.316h in all, shown as 11.32. Itemised in branch-scopes/pjol/week-2026-12-14.md, rounds 1-16.",,,,
+WEAKNESSES:,,"5.272h, about half the week, rests on the contractor's word: the meeting leaves no trace, and the transcript has nothing in Dec 17's or Dec 20's stretches between prompts. Pauses under 30 minutes inside a sitting are counted as part of it, such as a 12-minute one on Dec 17. Helper agents and builds running at the same time count only once, on the clock. Dec 15 11:38:52-13:13:54, while four questions waited for answers, is not counted. The week is measured to its close at 11:15:06 on Dec 21; committing this report, and anything else before noon, goes in the next week.",,,,

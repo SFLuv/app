@@ -5183,14 +5183,22 @@ func (a *AppService) processWorkflowSeriesPayouts(ctx context.Context, triggerWo
 		return
 	}
 
-	processCtx, cancel := context.WithTimeout(context.Background(), workflowPayoutProcessingTimeout)
+	processCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowPayoutProcessingTimeout)
 	defer cancel()
 	ctx = processCtx
 
-	if a.bot == nil || a.bot.bot == nil {
+	if a.bot == nil || a.bot.bot == nil || a.payouts == nil {
 		a.logger.Logf("workflow payout processing skipped for %s: bot service is not configured", triggerWorkflowID)
 		return
 	}
+
+	// Counted as one piece of work, so a shutdown waits for a bounty to be both
+	// paid and recorded as paid.
+	ctx, end, ok := a.payouts.begin(ctx)
+	if !ok {
+		return
+	}
+	defer end()
 
 	staleBefore := time.Now().UTC().Add(-workflowPayoutStaleLockTimeout).Unix()
 	if recoveredSteps, recoveredManagers, err := a.db.RecoverStaleWorkflowPayoutLocksForSeries(ctx, triggerWorkflowID, staleBefore, workflowPayoutErrorTimedOut); err != nil {
@@ -5228,6 +5236,10 @@ func (a *AppService) processWorkflowSeriesPayouts(ctx context.Context, triggerWo
 		case "in_progress":
 			targets := collectWorkflowPayoutTargets(workflow)
 			for _, target := range targets {
+				if a.payouts.stopping() {
+					// The rest are picked up after the restart.
+					return
+				}
 				if target.Amount == 0 {
 					if _, markErr := a.db.MarkWorkflowStepPaidOut(ctx, target.WorkflowId, target.StepId); markErr != nil {
 						a.logger.Logf("error auto-settling zero-value workflow step payout target workflow %s step %s: %s", target.WorkflowId, target.StepId, markErr)
@@ -5323,6 +5335,10 @@ func (a *AppService) processWorkflowSeriesPayouts(ctx context.Context, triggerWo
 		case "completed":
 			targets := collectWorkflowPayoutTargets(workflow)
 			for _, target := range targets {
+				if a.payouts.stopping() {
+					// The rest are picked up after the restart.
+					return
+				}
 				if target.Amount == 0 {
 					var markErr error
 					if target.IsManager {

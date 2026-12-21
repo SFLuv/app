@@ -31,7 +31,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useApp } from "@/context/AppProvider";
 import { AppWallet } from "@/lib/wallets/wallets";
-import { Address, Hash } from "viem";
+import { Address, Hash, parseUnits } from "viem";
 import { useContacts } from "@/context/ContactsProvider";
 import ContactOrAddressInput from "../contacts/contact-or-address-input";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -181,8 +181,16 @@ export function SendCryptoModal({
     return "Unknown error.";
   };
 
-  const toAmountWei = (amountValue: string) =>
-    BigInt(Number(amountValue) * 10 ** tokenDecimals);
+  // Read from the digits typed, never multiplied as a number: 2.01 * 10 ** 6 is
+  // 2009999.9999999998, which is not a whole number of base units. A number
+  // field also accepts "1e2", which parseUnits does not.
+  const toAmountWei = (amountValue: string) => {
+    const typed = amountValue.trim();
+    return parseUnits(
+      /e/i.test(typed) ? Number(typed).toFixed(tokenDecimals) : typed,
+      tokenDecimals,
+    );
+  };
 
   const resolveTipPrompt = (): TipPromptState | null => {
     const normalizedRecipient = normalizedRecipientAddress(formData.recipient);
@@ -831,6 +839,11 @@ export function SendCryptoModal({
     const amountNumber = Number.parseFloat(formData.amount);
     if (!Number.isFinite(amountNumber) || amountNumber <= 0) {
       setErrorFromSource(null, "Amount must be greater than 0");
+      return;
+    }
+
+    if (toAmountWei(formData.amount) === BigInt(0)) {
+      setErrorFromSource(null, "Amount is too small to send");
       return;
     }
 

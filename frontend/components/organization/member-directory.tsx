@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
-import { useApp } from "@/context/AppProvider"
+import { useAuthFetch } from "@/components/admin/website/use-auth-fetch"
 import { AddMemberModal } from "@/components/organization/add-member-modal"
 import { MemberConfigModal } from "@/components/organization/member-config-modal"
 import type {
@@ -93,7 +93,10 @@ export function MemberDirectory({
   title?: string
   description?: string
 }) {
-  const { authFetch } = useApp()
+  // Stable on purpose. The provider's authFetch is new on every render of the
+  // app, and loading on each new one re-fetched the permissions mid-edit and
+  // reset the boxes somebody had just ticked in the member dialog.
+  const authFetch = useAuthFetch()
 
   const [permissions, setPermissions] = useState<OrganizationPermissionsView | null>(null)
   const [loadingPermissions, setLoadingPermissions] = useState(true)

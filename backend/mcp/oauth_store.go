@@ -66,14 +66,25 @@ func (s *oauthStore) storeLoginState(ctx context.Context, state string, rec logi
 	return err
 }
 
-// peekLoginScope reads a pending sign-in's scope without using it up, so the
-// sign-in page can say which endpoint it's for.
-func (s *oauthStore) peekLoginScope(ctx context.Context, state string) (string, error) {
-	var scope string
+// pendingLogin is what the sign-in page shows about a connection waiting for
+// someone's answer.
+type pendingLogin struct {
+	Scope       string
+	ClientName  string
+	RedirectURI string
+}
+
+// peekLogin reads a pending sign-in without using it up, so the sign-in page
+// can say what is asking, for which endpoint, and where the access would go.
+func (s *oauthStore) peekLogin(ctx context.Context, state string) (pendingLogin, error) {
+	var p pendingLogin
 	err := s.db.QueryRow(ctx, `
-		SELECT scope FROM admin_mcp_oauth_login_states WHERE state_hash = $1 AND expires_at > NOW();
-	`, hashToken(state)).Scan(&scope)
-	return scope, err
+		SELECT l.scope, COALESCE(c.client_name, ''), l.redirect_uri
+		FROM admin_mcp_oauth_login_states l
+		LEFT JOIN admin_mcp_oauth_clients c ON c.client_id = l.client_id
+		WHERE l.state_hash = $1 AND l.expires_at > NOW();
+	`, hashToken(state)).Scan(&p.Scope, &p.ClientName, &p.RedirectURI)
+	return p, err
 }
 
 // consumeLoginState atomically fetches and deletes a login state, enforcing
