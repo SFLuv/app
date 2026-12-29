@@ -60,8 +60,12 @@ type VolunteerEventRow struct {
 	SeriesId              *string
 
 	SignupCount int
-	CreatedAt   int64
-	UpdatedAt   int64
+	// CodeCount and RedeemedCount let the edit forms say how many codes a
+	// lower cap would remove, and refuse one below what is already redeemed.
+	CodeCount     int
+	RedeemedCount int
+	CreatedAt     int64
+	UpdatedAt     int64
 }
 
 // volunteerEventColumns is shared by the list and detail queries so the two can
@@ -102,6 +106,8 @@ const volunteerEventColumns = `
 		SELECT COUNT(*) FROM event_signups s
 		WHERE s.event_id = e.id AND s.cancelled_at IS NULL
 	),
+	(SELECT COUNT(*) FROM codes c WHERE c.event = e.id),
+	(SELECT COUNT(*) FROM codes c WHERE c.event = e.id AND c.redeemed),
 	e.created_at,
 	e.updated_at
 `
@@ -160,6 +166,8 @@ func scanVolunteerEventRow(row pgx.Row, out *VolunteerEventRow, total *int) erro
 		&out.RecurrenceUntil,
 		&out.SeriesId,
 		&out.SignupCount,
+		&out.CodeCount,
+		&out.RedeemedCount,
 		&out.CreatedAt,
 		&out.UpdatedAt,
 	}
@@ -1741,13 +1749,12 @@ func (s *BotDB) UpdateVolunteerEvent(ctx context.Context, eventId string, p *Cre
 	defer tx.Rollback(context.Background())
 
 	var expiration int64
-	var maxParticipants int
 	var codesGenerated bool
 	if err := tx.QueryRow(ctx, `
-		SELECT expiration, max_participants, codes_generated
+		SELECT expiration, codes_generated
 		FROM events WHERE id = $1 AND is_volunteer = TRUE
 		FOR UPDATE;
-	`, eventId).Scan(&expiration, &maxParticipants, &codesGenerated); err != nil {
+	`, eventId).Scan(&expiration, &codesGenerated); err != nil {
 		if err == pgx.ErrNoRows {
 			return ErrEventNotFound
 		}
@@ -1806,14 +1813,12 @@ func (s *BotDB) UpdateVolunteerEvent(ctx context.Context, eventId string, p *Cre
 		return fmt.Errorf("error updating volunteer event: %s", err)
 	}
 
-	// Raising the participant cap needs more codes. Lowering it deliberately
-	// does NOT destroy codes: one may already be printed or in someone's hand,
-	// and invalidating it would strand a volunteer at the event.
-	if codesGenerated && p.MaxParticipants > maxParticipants {
-		for range p.MaxParticipants - maxParticipants {
-			if _, err := tx.Exec(ctx, `INSERT INTO codes (id, event, code_number) VALUES ($1, $2, (SELECT COALESCE(MAX(code_number), 0) + 1 FROM codes WHERE event = $2));`, uuid.NewString(), eventId); err != nil {
-				return fmt.Errorf("error minting additional codes: %s", err)
-			}
+	// The event's codes follow its cap. Counted from the codes themselves, not
+	// the old cap: before Dec 2026 a lower cap left every code in place, so an
+	// event can hold more codes than its cap.
+	if codesGenerated {
+		if err := syncEventCodesToCap(ctx, tx, eventId, p.MaxParticipants); err != nil {
+			return err
 		}
 	}
 
@@ -1826,6 +1831,71 @@ func (s *BotDB) UpdateVolunteerEvent(ctx context.Context, eventId string, p *Cre
 	}
 
 	return tx.Commit(ctx)
+}
+
+// syncEventCodesToCap mints or removes codes so the event has exactly cap of
+// them.
+//
+// Lowering the cap removes unredeemed codes, highest numbers first, so the
+// low numbers on a printed sheet are the ones that keep working. The admin and
+// affiliate edit forms warn first: a removed code that was already printed or
+// handed out no longer pays. (Dec 2026: an event lowered from 25 to 3 before
+// printing still printed and paid 25 codes, and its allocation only covered 3.)
+//
+// Redeemed codes are never removed, and a cap below them is refused. A code
+// whose redemption is in flight holds its row lock until it commits as
+// redeemed, so the DELETE waits for it and then skips it; a code with a
+// redemptions row is skipped too, as a second guard.
+func syncEventCodesToCap(ctx context.Context, tx pgx.Tx, eventId string, cap int) error {
+	var total, redeemed int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*), COUNT(*) FILTER (WHERE redeemed) FROM codes WHERE event = $1;
+	`, eventId).Scan(&total, &redeemed); err != nil {
+		return fmt.Errorf("error counting event codes: %s", err)
+	}
+
+	switch {
+	case cap > total:
+		for range cap - total {
+			if _, err := tx.Exec(ctx, `INSERT INTO codes (id, event, code_number) VALUES ($1, $2, (SELECT COALESCE(MAX(code_number), 0) + 1 FROM codes WHERE event = $2));`, uuid.NewString(), eventId); err != nil {
+				return fmt.Errorf("error minting additional codes: %s", err)
+			}
+		}
+	case cap < total:
+		if cap < redeemed {
+			return &ErrCapBelowRedeemed{Redeemed: redeemed}
+		}
+		tag, err := tx.Exec(ctx, `
+			DELETE FROM codes
+			WHERE id IN (
+				SELECT c.id FROM codes c
+				WHERE c.event = $1 AND NOT c.redeemed
+					AND NOT EXISTS (SELECT 1 FROM redemptions r WHERE r.code = c.id)
+				ORDER BY c.code_number DESC NULLS FIRST, c.id DESC
+				LIMIT $2
+				FOR UPDATE
+			)
+			AND NOT redeemed;
+		`, eventId, total-cap)
+		if err != nil {
+			return fmt.Errorf("error removing codes above the cap: %s", err)
+		}
+		// Fewer removed than asked means a code was redeemed while this ran.
+		if int(tag.RowsAffected()) != total-cap {
+			return &ErrCapBelowRedeemed{Redeemed: redeemed + (total - cap - int(tag.RowsAffected()))}
+		}
+	}
+	return nil
+}
+
+// ErrCapBelowRedeemed refuses a participant cap lower than the codes already
+// redeemed: those people were paid and their codes stay.
+type ErrCapBelowRedeemed struct {
+	Redeemed int
+}
+
+func (e *ErrCapBelowRedeemed) Error() string {
+	return fmt.Sprintf("%d codes are already redeemed, so the cap can't go below %d", e.Redeemed, e.Redeemed)
 }
 
 // CreateEventEditRequest parks an affiliate's proposed changes for review.

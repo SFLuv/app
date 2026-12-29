@@ -66,6 +66,9 @@ export interface ManagedVolunteerEvent {
     expires_at?: string | null
     expired?: boolean
     codes_generated: boolean
+    /** How many codes exist and how many are redeemed (management views only). */
+    code_count?: number
+    redeemed_count?: number
     live_offset_hours?: number | null
     expiry_offset_hours?: number | null
   }
