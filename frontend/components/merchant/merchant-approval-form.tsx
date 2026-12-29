@@ -221,8 +221,12 @@ const carryOver = (location: AuthedLocation): CarriedOverPrefill => {
   return { sourceName: (location.name || "").trim(), values, fields }
 }
 
+// Used in place of zod's max, which since zod 4 counts an emoji as one
+// character. These limits have always counted it as two, as .length does.
+const atMost = (max: number) => (value: string) => value.length <= max
+
 const requiredText = (label: string, max = 4000) =>
-  z.string().trim().min(1, `${label} is required.`).max(max, `${label} must be ${max} characters or fewer.`)
+  z.string().trim().min(1, `${label} is required.`).refine(atMost(max), `${label} must be ${max} characters or fewer.`)
 
 const optionalEmail = z
   .string()
@@ -235,12 +239,12 @@ const optionalEmail = z
 const merchantFormSchema = z
   .object({
     description: requiredText("Business description"),
-    businessPhone: z.string().trim().max(64, "Business phone is too long."),
+    businessPhone: z.string().trim().refine(atMost(64), "Business phone is too long."),
     businessEmail: optionalEmail,
     // Required only on the manual path; enforced in handleSubmit, which is the
     // only place that knows which path the merchant took.
-    manualBusinessName: z.string().trim().max(512, "Business name must be 512 characters or fewer."),
-    manualBusinessType: z.string().trim().max(512, "Business category must be 512 characters or fewer."),
+    manualBusinessName: z.string().trim().refine(atMost(512), "Business name must be 512 characters or fewer."),
+    manualBusinessType: z.string().trim().refine(atMost(512), "Business category must be 512 characters or fewer."),
     contactFirstName: requiredText("First name", 128),
     contactLastName: requiredText("Last name", 128),
     contactPhone: requiredText("Phone number", 64),
@@ -273,7 +277,7 @@ const merchantFormSchema = z
 
     for (const [selectField, otherField, message] of otherPairs) {
       if (values[selectField] === OTHER && !values[otherField]) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [otherField], message })
+        ctx.addIssue({ code: "custom", path: [otherField], message })
       }
     }
   })
