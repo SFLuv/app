@@ -40,16 +40,16 @@ func (s *seeder) seedEvents() error {
 			title: "Food pantry sorting", org: "food",
 			about: "Two hours of sorting and boxing produce for the Thursday pickup.",
 			day:   0, hour: min(time.Now().In(pacific).Hour()+1, 21), hours: 2, reward: 15, spots: 12,
-			people: []string{"kofi", "hana", "ben"}, photos: 1,
+			people: []string{"kofi", "hana", "ben"}, attended: 2, photos: 1, // codes already in use before it starts
 		},
 		{
-			title: "Lantern walk stewarding", org: "house", where: "Halfmoon Books",
+			title: "Lantern walk stewarding", org: "house", where: "Sunset Dunes Meeting Point",
 			about: "Walk the route with the crowd and point people the right way. Ends with hot chocolate.",
 			day:   12, hour: 17, hours: 3, reward: 30, spots: 3,
 			people: []string{"hana", "maya", "nick"}, photos: 1, // full
 		},
 		{
-			title: "Intro to bike repair", org: "house", where: "Foghorn Cycles",
+			title: "Intro to bike repair", org: "house", where: "Golden Fog Garden Plot",
 			about: "Fix a flat, adjust a brake, and leave with a working bike.",
 			day:   16, hour: 11, hours: 2, reward: 10, spots: 15, photos: 1,
 		},
@@ -81,7 +81,7 @@ func (s *seeder) seedEvents() error {
 			people: []string{"ben", "kofi", "carla", "maya"}, attended: 4, photos: 1,
 		},
 		{
-			title: "Book cart repair", org: "house", where: "Halfmoon Books",
+			title: "Book cart repair", org: "house", where: "Golden Fog Garden Plot",
 			about: "Sanding, painting and new wheels.",
 			day:   -45, hour: 12, hours: 3, reward: 15, spots: 8,
 			people: []string{"dev", "elle", "nick"}, attended: 3, photos: 1,
@@ -133,7 +133,11 @@ func (s *seeder) seedEvents() error {
 					return "", err
 				}
 				if i < e.attended {
-					if err := s.seedRedemption(id, key, int(e.reward), end); err != nil {
+					at := end
+					if now := time.Now(); at.After(now) {
+						at = now
+					}
+					if err := s.seedRedemption(id, key, int(e.reward), at); err != nil {
 						return "", err
 					}
 				}

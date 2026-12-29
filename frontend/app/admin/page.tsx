@@ -411,6 +411,7 @@ export default function AdminPage() {
   const [eventsPage, setEventsPage] = useState<number>(readQueryNumber("events_page", 0))
   const [eventsCount, setEventsCount] = useState<number>(readQueryNumber("events_count", 10))
   const [eventsExpired, setEventsExpired] = useState<boolean>(readQueryBoolean("events_expired", false))
+  const [volunteerEventsReload, setVolunteerEventsReload] = useState(0)
   const [editingVolunteerEvent, setEditingVolunteerEvent] = useState<ManagedVolunteerEvent | null>(null)
   const [eventsModalOpen, setEventsModalOpen] = useState<boolean>(false)
   const [eventDetailModalOpen, setEventDetailModalOpen] = useState<boolean>(false)
@@ -679,6 +680,7 @@ export default function AdminPage() {
 
     await getEvents()
     getUnallocatedBalance()
+    setVolunteerEventsReload((token) => token + 1)
     if (failed.length > 0) {
       throw new Error(`Changes saved, but these photos could not be added: ${failed.join(", ")}. Press Save to try them again, or remove them.`)
     }
@@ -5471,6 +5473,7 @@ export default function AdminPage() {
             basePath="/admin/volunteer-events"
             canReview
             pendingCount={pendingEventCount}
+            reloadToken={volunteerEventsReload}
             onEditEvent={(event) => setEditingVolunteerEvent(event)}
             /*
              * The faucet figure takes the subtitle's place. Rewards are

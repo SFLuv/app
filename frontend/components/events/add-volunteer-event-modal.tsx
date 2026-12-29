@@ -137,7 +137,13 @@ export interface EditableVolunteerEvent {
   /** Round-tripped so editing an unlisted event does not republish it. */
   visibility?: string
   /** Round-tripped for the same reason: the form is the whole payload on save. */
-  qr?: { live_offset_hours?: number | null; expiry_offset_hours?: number | null }
+  qr?: {
+    live_offset_hours?: number | null
+    expiry_offset_hours?: number | null
+    /** How many QR codes exist and how many are redeemed, for the lower-cap warning. */
+    code_count?: number
+    redeemed_count?: number
+  }
   signup?: { mode: string; url?: string | null }
   /**
    * The machine-readable rule, not just its summary.
@@ -381,6 +387,15 @@ export function AddVolunteerEventModal({
     () => Math.max(0, maxParticipants) * Math.max(0, rewardAmount),
     [maxParticipants, rewardAmount],
   )
+  // Lowering the cap removes the unredeemed QR codes above it, highest numbers
+  // first, and a removed code no longer pays even if it was already printed.
+  const codeCount = editEvent?.qr?.code_count ?? 0
+  const redeemedCount = editEvent?.qr?.redeemed_count ?? 0
+  const loweringCap = editEvent != null && maxParticipants < editEvent.max_participants
+  const belowRedeemed = loweringCap && maxParticipants < redeemedCount
+  // An older event can hold more codes than its cap; any save trims those too.
+  const codesRemoved = Math.max(0, codeCount - Math.max(maxParticipants, redeemedCount))
+
   // Requesters (affiliates) do not spend against a balance, so the budget line
   // would be noise; approval is where the faucet is actually verified.
   const showsBudget = unallocatedBalance < Number.MAX_SAFE_INTEGER && !editEvent
@@ -513,6 +528,19 @@ export function AddVolunteerEventModal({
       }
     }
     if (maxParticipants < 1) return setError("Max participants must be at least 1.")
+    if (belowRedeemed) {
+      return setError(`${redeemedCount} codes are already redeemed, so max participants can't go below ${redeemedCount}.`)
+    }
+    if (
+      codesRemoved > 0 &&
+      !window.confirm(
+        `This event has ${codeCount} QR codes for ${maxParticipants} max participants. Saving removes ${codesRemoved} of them, ` +
+          `highest numbers first. Any of those already printed or handed out will stop paying, ` +
+          `so download the codes again afterwards. Continue?`,
+      )
+    ) {
+      return
+    }
     if (signupMode === "external" && signupUrl.trim() === "") {
       return setError("An external signup needs a signup link.")
     }
@@ -936,6 +964,16 @@ export function AddVolunteerEventModal({
                 value={maxParticipants}
                 onChange={(e) => setMaxParticipants(Number(e.target.value))}
               />
+              {belowRedeemed ? (
+                <p className="text-xs text-destructive">
+                  {redeemedCount} codes are already redeemed; the cap can&apos;t go below that.
+                </p>
+              ) : codesRemoved > 0 ? (
+                <p className="text-xs text-[#b54708] dark:text-[#fdb022]">
+                  Removes {codesRemoved} QR {codesRemoved === 1 ? "code" : "codes"}, the highest-numbered. Printed copies
+                  of {codesRemoved === 1 ? "it" : "them"} will stop paying.
+                </p>
+              ) : null}
             </div>
             <div className="space-y-2">
               <Label htmlFor="ve-reward">Reward per participant (SFLUV) *</Label>

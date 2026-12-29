@@ -733,6 +733,9 @@ func (a *AppService) AffiliateUpdateVolunteerEvent(w http.ResponseWriter, r *htt
 	// Validate before parking it, so an admin is never asked to approve
 	// something that cannot be applied.
 	_, _, _, _, errMsg := validateVolunteerEventRequest(&req)
+	if errMsg == "" && row.CodesGenerated && req.MaxParticipants < row.MaxParticipants && req.MaxParticipants < row.RedeemedCount {
+		errMsg = (&db.ErrCapBelowRedeemed{Redeemed: row.RedeemedCount}).Error()
+	}
 	if errMsg == "" {
 		errMsg = a.validateVolunteerLocation(r.Context(), req.LocationId)
 	}

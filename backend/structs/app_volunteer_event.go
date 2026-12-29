@@ -121,6 +121,10 @@ type VolunteerEventQR struct {
 	// again", and only the second is worth a badge of its own.
 	Expired        bool `json:"expired"`
 	CodesGenerated bool `json:"codes_generated"`
+	// How many codes the event has and how many are redeemed, so the edit
+	// forms can warn how many a lower cap removes.
+	CodeCount     int `json:"code_count"`
+	RedeemedCount int `json:"redeemed_count"`
 	// The stored rule, so the edit form can seed the controls it was set with.
 	// Null means the default window, which is what an omitted pair submits.
 	LiveOffsetHours   *int `json:"live_offset_hours"`
