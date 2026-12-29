@@ -387,8 +387,6 @@ export function AddVolunteerEventModal({
     () => Math.max(0, maxParticipants) * Math.max(0, rewardAmount),
     [maxParticipants, rewardAmount],
   )
-  // Requesters (affiliates) do not spend against a balance, so the budget line
-  // would be noise; approval is where the faucet is actually verified.
   // Lowering the cap removes the unredeemed QR codes above it, highest numbers
   // first, and a removed code no longer pays even if it was already printed.
   const codeCount = editEvent?.qr?.code_count ?? 0
@@ -398,6 +396,8 @@ export function AddVolunteerEventModal({
   // An older event can hold more codes than its cap; any save trims those too.
   const codesRemoved = Math.max(0, codeCount - Math.max(maxParticipants, redeemedCount))
 
+  // Requesters (affiliates) do not spend against a balance, so the budget line
+  // would be noise; approval is where the faucet is actually verified.
   const showsBudget = unallocatedBalance < Number.MAX_SAFE_INTEGER && !editEvent
   /*
    * Only creation is checked against the whole cost here. An edit's cost is
