@@ -212,16 +212,20 @@ const carryOver = (location: AuthedLocation): CarriedOver => {
   return { sourceName: (location.name || "").trim(), values, fields }
 }
 
+// Used in place of zod's max, which since zod 4 counts an emoji as one
+// character. These limits have always counted it as two, as .length does.
+const atMost = (max: number) => (value: string) => value.length <= max
+
 const requiredText = (label: string, max = 4000) =>
-  z.string().trim().min(1, `${label} is required.`).max(max, `${label} must be ${max} characters or fewer.`)
+  z.string().trim().min(1, `${label} is required.`).refine(atMost(max), `${label} must be ${max} characters or fewer.`)
 
 const yesNo = (label: string) =>
-  z.enum(["yes", "no"], { errorMap: () => ({ message: `${label} is required.` }) })
+  z.enum(["yes", "no"], { error: `${label} is required.` })
 
 // Radix Select is not a native <select>, so `required` does nothing on it —
 // these schemas are the only thing enforcing the dropdowns. One per step, so
 // Next cannot carry somebody past a section they have not finished.
-const stepSchemas: Record<StepKey, z.ZodTypeAny> = {
+const stepSchemas: Record<StepKey, z.ZodType> = {
   // Name and type are absent on purpose. On the Google path they are Google's
   // answers, are not shown, and are overwritten server-side from the place id
   // regardless of what a client sends; on the manual path they are required and
@@ -229,7 +233,7 @@ const stepSchemas: Record<StepKey, z.ZodTypeAny> = {
   // merchant took. The description is optional — a shop with none still belongs
   // on the map.
   public: z.object({
-    description: z.string().trim().max(4000, "Location description must be 4000 characters or fewer."),
+    description: z.string().trim().refine(atMost(4000), "Location description must be 4000 characters or fewer."),
     publicPhone: z
       .string()
       .trim()
@@ -252,7 +256,7 @@ const stepSchemas: Record<StepKey, z.ZodTypeAny> = {
     .superRefine((values, ctx) => {
       if (values.referralSource === OTHER && !values.referralSourceOther) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["referralSourceOther"],
           message: "Tell us how you heard about SFLuv.",
         })
@@ -268,7 +272,7 @@ const stepSchemas: Record<StepKey, z.ZodTypeAny> = {
     .superRefine((values, ctx) => {
       if (values.posSystem === OTHER && !values.posSystemOther) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["posSystemOther"],
           message: "Tell us which point of sale system you use.",
         })

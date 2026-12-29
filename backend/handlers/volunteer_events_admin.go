@@ -420,6 +420,8 @@ func decorateManagementFields(event *structs.VolunteerEvent, row *db.VolunteerEv
 
 	qr := &structs.VolunteerEventQR{
 		CodesGenerated:    row.CodesGenerated,
+		CodeCount:         row.CodeCount,
+		RedeemedCount:     row.RedeemedCount,
 		LiveOffsetHours:   row.QRLiveOffsetHours,
 		ExpiryOffsetHours: row.QRExpiryOffsetHours,
 	}
@@ -959,6 +961,10 @@ func (a *AppService) applyVolunteerEventEdit(
 			return http.StatusConflict, "this occurrence has already ended; past events keep the details they ran with"
 		case errors.Is(err, db.ErrEventNotFound):
 			return http.StatusNotFound, "event not found"
+		}
+		var belowRedeemed *db.ErrCapBelowRedeemed
+		if errors.As(err, &belowRedeemed) {
+			return http.StatusConflict, belowRedeemed.Error()
 		}
 		a.logger.Logf("error applying edit to event %s: %s", eventId, err)
 		return http.StatusInternalServerError, "could not apply the edit"

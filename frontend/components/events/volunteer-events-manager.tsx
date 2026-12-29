@@ -66,6 +66,9 @@ export interface ManagedVolunteerEvent {
     expires_at?: string | null
     expired?: boolean
     codes_generated: boolean
+    /** How many codes exist and how many are redeemed (management views only). */
+    code_count?: number
+    redeemed_count?: number
     live_offset_hours?: number | null
     expiry_offset_hours?: number | null
   }
@@ -103,6 +106,8 @@ interface VolunteerEventsManagerProps {
   onEditEvent?: (event: ManagedVolunteerEvent) => void
   /** Rendered on the title line, for the panel's primary action. */
   action?: ReactNode
+  /** Change it to reload the list now, e.g. after an edit is saved. */
+  reloadToken?: number
 }
 
 /** Rows per page. Small enough that the panel never becomes the whole screen. */
@@ -328,6 +333,7 @@ export function VolunteerEventsManager({
   onEditEvent,
   action,
   pendingCount: pendingCountOverride,
+  reloadToken = 0,
 }: VolunteerEventsManagerProps) {
   const { authFetch } = useApp()
   const { toast } = useToast()
@@ -392,18 +398,9 @@ export function VolunteerEventsManager({
       const next: ManagedVolunteerEvent[] = data.events || []
       setTotalEvents(typeof data.total === "number" ? data.total : next.length)
 
-      const signature = JSON.stringify(
-        next.map((event) => [
-          event.id,
-          event.review_status,
-          event.status,
-          event.funding_status,
-          event.signup_count,
-          event.qr?.codes_generated,
-          event.qr?.live,
-          event.creator?.name,
-        ]),
-      )
+      // Every field, because the edit form opens on this copy and sends all of it
+      // back: a stale max participants would undo the last change to it.
+      const signature = JSON.stringify(next)
       if (signature !== signatureRef.current) {
         signatureRef.current = signature
         setEvents(next)
@@ -431,7 +428,7 @@ export function VolunteerEventsManager({
     // signature no longer describes what should be on screen.
     signatureRef.current = ""
     void loadEvents()
-  }, [loadEvents])
+  }, [loadEvents, reloadToken])
 
   // Approval state advances server-side — the maintenance sweep generates
   // recurring occurrences, mints codes after a faucet top-up, and flips QR
