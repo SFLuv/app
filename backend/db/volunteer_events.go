@@ -1749,12 +1749,13 @@ func (s *BotDB) UpdateVolunteerEvent(ctx context.Context, eventId string, p *Cre
 	defer tx.Rollback(context.Background())
 
 	var expiration int64
+	var previousCap int
 	var codesGenerated bool
 	if err := tx.QueryRow(ctx, `
-		SELECT expiration, codes_generated
+		SELECT expiration, max_participants, codes_generated
 		FROM events WHERE id = $1 AND is_volunteer = TRUE
 		FOR UPDATE;
-	`, eventId).Scan(&expiration, &codesGenerated); err != nil {
+	`, eventId).Scan(&expiration, &previousCap, &codesGenerated); err != nil {
 		if err == pgx.ErrNoRows {
 			return ErrEventNotFound
 		}
@@ -1817,7 +1818,7 @@ func (s *BotDB) UpdateVolunteerEvent(ctx context.Context, eventId string, p *Cre
 	// the old cap: before Dec 2026 a lower cap left every code in place, so an
 	// event can hold more codes than its cap.
 	if codesGenerated {
-		if err := syncEventCodesToCap(ctx, tx, eventId, p.MaxParticipants); err != nil {
+		if err := syncEventCodesToCap(ctx, tx, eventId, previousCap, p.MaxParticipants); err != nil {
 			return err
 		}
 	}
@@ -1842,11 +1843,16 @@ func (s *BotDB) UpdateVolunteerEvent(ctx context.Context, eventId string, p *Cre
 // handed out no longer pays. (Dec 2026: an event lowered from 25 to 3 before
 // printing still printed and paid 25 codes, and its allocation only covered 3.)
 //
-// Redeemed codes are never removed, and a cap below them is refused. A code
-// whose redemption is in flight holds its row lock until it commits as
-// redeemed, so the DELETE waits for it and then skips it; a code with a
-// redemptions row is skipped too, as a second guard.
-func syncEventCodesToCap(ctx context.Context, tx pgx.Tx, eventId string, cap int) error {
+// Redeemed codes are never removed, and lowering the cap below them is
+// refused. An event already in that state (from before codes followed the cap)
+// can still have its other details edited: it keeps its redeemed codes and
+// loses the rest.
+//
+// A code being redeemed right now is locked by Redeem, and is left alone in
+// favour of the next one down. Skipping rather than waiting also avoids a
+// deadlock: Redeem locks the code and then the event, and an edit already
+// holds the event.
+func syncEventCodesToCap(ctx context.Context, tx pgx.Tx, eventId string, previousCap int, newCap int) error {
 	var total, redeemed int
 	if err := tx.QueryRow(ctx, `
 		SELECT COUNT(*), COUNT(*) FILTER (WHERE redeemed) FROM codes WHERE event = $1;
@@ -1854,35 +1860,42 @@ func syncEventCodesToCap(ctx context.Context, tx pgx.Tx, eventId string, cap int
 		return fmt.Errorf("error counting event codes: %s", err)
 	}
 
+	keep := newCap
+	if keep < redeemed {
+		if newCap < previousCap {
+			return &ErrCapBelowRedeemed{Redeemed: redeemed}
+		}
+		keep = redeemed
+	}
+
 	switch {
-	case cap > total:
-		for range cap - total {
+	case keep > total:
+		for range keep - total {
 			if _, err := tx.Exec(ctx, `INSERT INTO codes (id, event, code_number) VALUES ($1, $2, (SELECT COALESCE(MAX(code_number), 0) + 1 FROM codes WHERE event = $2));`, uuid.NewString(), eventId); err != nil {
 				return fmt.Errorf("error minting additional codes: %s", err)
 			}
 		}
-	case cap < total:
-		if cap < redeemed {
-			return &ErrCapBelowRedeemed{Redeemed: redeemed}
-		}
+	case keep < total:
+		// The CTE is materialized so the LIMIT is applied exactly once; as a
+		// plain subquery the planner may run it again and remove more.
 		tag, err := tx.Exec(ctx, `
-			DELETE FROM codes
-			WHERE id IN (
+			WITH extra AS MATERIALIZED (
 				SELECT c.id FROM codes c
 				WHERE c.event = $1 AND NOT c.redeemed
 					AND NOT EXISTS (SELECT 1 FROM redemptions r WHERE r.code = c.id)
 				ORDER BY c.code_number DESC NULLS FIRST, c.id DESC
 				LIMIT $2
-				FOR UPDATE
+				FOR UPDATE OF c SKIP LOCKED
 			)
-			AND NOT redeemed;
-		`, eventId, total-cap)
+			DELETE FROM codes USING extra WHERE codes.id = extra.id;
+		`, eventId, total-keep)
 		if err != nil {
 			return fmt.Errorf("error removing codes above the cap: %s", err)
 		}
-		// Fewer removed than asked means a code was redeemed while this ran.
-		if int(tag.RowsAffected()) != total-cap {
-			return &ErrCapBelowRedeemed{Redeemed: redeemed + (total - cap - int(tag.RowsAffected()))}
+		// Fewer removed than asked: the rest were redeemed, or are being
+		// redeemed, since the count above.
+		if short := total - keep - int(tag.RowsAffected()); short > 0 {
+			return &ErrCapBelowRedeemed{Redeemed: keep + short}
 		}
 	}
 	return nil
@@ -1895,7 +1908,7 @@ type ErrCapBelowRedeemed struct {
 }
 
 func (e *ErrCapBelowRedeemed) Error() string {
-	return fmt.Sprintf("%d codes are already redeemed, so the cap can't go below %d", e.Redeemed, e.Redeemed)
+	return fmt.Sprintf("%d codes are already redeemed, so max participants can't go below %d", e.Redeemed, e.Redeemed)
 }
 
 // CreateEventEditRequest parks an affiliate's proposed changes for review.

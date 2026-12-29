@@ -393,8 +393,10 @@ export function AddVolunteerEventModal({
   // first, and a removed code no longer pays even if it was already printed.
   const codeCount = editEvent?.qr?.code_count ?? 0
   const redeemedCount = editEvent?.qr?.redeemed_count ?? 0
-  const codesRemoved = codeCount > maxParticipants ? codeCount - maxParticipants : 0
-  const belowRedeemed = codeCount > 0 && maxParticipants < redeemedCount
+  const loweringCap = editEvent != null && maxParticipants < editEvent.max_participants
+  const belowRedeemed = loweringCap && maxParticipants < redeemedCount
+  // An older event can hold more codes than its cap; any save trims those too.
+  const codesRemoved = Math.max(0, codeCount - Math.max(maxParticipants, redeemedCount))
 
   const showsBudget = unallocatedBalance < Number.MAX_SAFE_INTEGER && !editEvent
   /*
@@ -532,9 +534,9 @@ export function AddVolunteerEventModal({
     if (
       codesRemoved > 0 &&
       !window.confirm(
-        `Lowering max participants to ${maxParticipants} removes ${codesRemoved} of this event's QR codes ` +
-          `(the highest-numbered ones). Any of those already printed or handed out will stop paying. ` +
-          `Download the codes again after saving. Continue?`,
+        `This event has ${codeCount} QR codes for ${maxParticipants} max participants. Saving removes ${codesRemoved} of them, ` +
+          `highest numbers first. Any of those already printed or handed out will stop paying, ` +
+          `so download the codes again afterwards. Continue?`,
       )
     ) {
       return
