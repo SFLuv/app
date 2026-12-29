@@ -1,12 +1,14 @@
 # Keeping dependencies up to date
 
-How every SFLuv repository stays current. It comes to about an hour a month, plus the odd urgent fix.
+How every SFLuv repository stays current. Security problems are
+dealt with right away. Everything else waits for one review a quarter, so packages don't change at random through the year
+and a malicious release has less chance of reaching us.
 
 ## What happens by itself
 
 Every active repository has a `.github/dependabot.yml`. From it, Dependabot opens:
 
-- **One pull request a month** with every patch and minor update, on the first of the month. Releases less than a week
+- **One pull request a quarter** with every patch and minor update, on the first day of January, April, July and October. Releases less than a week
   old are left out, so a bad or hijacked release has time to be pulled first.
 - **A security pull request** when one of our dependencies gets a fix for a known problem, at any time. These skip the
   one-week wait.
@@ -21,17 +23,18 @@ Major versions are never proposed. They're planned work.
 ./scripts/dependency-alerts/dependency-alerts.sh
 ```
 
-It lists what's open in every repository and when each is due:
+It lists what's open in every repository. **Work on a security fix starts as soon as it's flagged; it never waits for the
+quarterly review.** If a package has no fix, or keeps having problems, replace it with a better one. These are the latest
+dates, not targets:
 
 | Severity | Merged within |
 |---|---|
 | Critical | 7 days |
 | High | 30 days |
-| Medium, low | 90 days, normally in the next monthly update |
+| Medium, low | 90 days |
 
-**Every month.** Review and merge the monthly pull requests, one repository at a time.
-
-**Every three months.** Look at what the routine leaves out:
+**Every quarter.** Review the quarterly pull requests together and merge them, one repository at a time. Then look at what
+the routine leaves out:
 
 - Major versions of the things we build on: Next.js, React, Expo, Privy, viem, chi, pgx.
 - The Go and Node versions. Move before one stops getting fixes. The `go` line in `backend/go.mod` is the exact version

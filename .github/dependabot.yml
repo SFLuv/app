@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: npm # also covers pnpm
     directory: /frontend
     schedule:
-      interval: monthly
+      interval: quarterly
       time: "06:00"
       timezone: America/Los_Angeles
     cooldown:
@@ -24,7 +24,7 @@ updates:
   - package-ecosystem: gomod
     directory: /backend
     schedule:
-      interval: monthly
+      interval: quarterly
       time: "06:00"
       timezone: America/Los_Angeles
     cooldown:
@@ -48,7 +48,7 @@ updates:
   - package-ecosystem: npm
     directory: /ponder
     schedule:
-      interval: monthly
+      interval: quarterly
       time: "06:00"
       timezone: America/Los_Angeles
     open-pull-requests-limit: 0

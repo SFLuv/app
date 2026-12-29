@@ -166,10 +166,10 @@ Important behavior:
 Mailgun is used for all transactional email. Styled HTML templates are constructed in Go handlers. Follow existing patterns in `backend/handlers/app.go` and `backend/handlers/app_workflow.go` for email template style.
 
 ### Updating Dependencies
-Every repository has a `.github/dependabot.yml`: one monthly pull request of minor and patch updates, and security fixes
-as they come out. `docs/DEPENDENCIES.md` has the routine (what's checked weekly, monthly and quarterly, how long a fix may
+Every repository has a `.github/dependabot.yml`: one pull request a quarter of minor and patch updates, and security
+fixes as they come out. `docs/DEPENDENCIES.md` has the routine (what's checked weekly and quarterly, how long a fix may
 take, and how to check an update), and `scripts/dependency-alerts` lists what's open and when it's due. Major versions are
-planned work, not part of the monthly update. The indexer takes dependency-only updates, and only for security.
+planned work, not part of the quarterly update. The indexer takes dependency-only updates, and only for security.
 
 ### Scope Documents
 Work is recorded **by week, not by branch**: one file per person per week, at
