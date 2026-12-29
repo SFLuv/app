@@ -106,7 +106,7 @@ func (a *AppService) buildW9Status(r *http.Request, userID string) (*structs.W9S
 		}
 	}
 
-	rows, err := a.db.ListPayoutsForUserYear(ctx, userID, taxYear,
+	rows, err := a.db.ListPayoutsThroughYear(ctx, userID, taxYear,
 		[]string{db.PayoutStateEscrowed, db.PayoutStateExpired, db.PayoutStateBackPayRequested})
 	if err != nil {
 		return nil, err

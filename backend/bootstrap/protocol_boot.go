@@ -53,6 +53,29 @@ func StartProtocolAccounts(
 	go runProtocolAccounts(ctx, protocolSvc, botClient, redeemer, appLogger)
 }
 
+// AttachProtocolAccounts points this process at the faucet and redeemer Safes
+// once the cutover is history. It reads the chain and writes nothing to it. A
+// cutover still in progress is left to StartProtocolAccounts, which attaches
+// what it deploys.
+func AttachProtocolAccounts(
+	ctx context.Context,
+	protocolSvc *handlers.ProtocolService,
+	botClient *bot.Bot,
+	redeemer *handlers.RedeemerService,
+	appLogger *logger.LogCloser,
+) {
+	if protocolSvc == nil || protocolSvc.Available() != nil {
+		return
+	}
+	go func() {
+		if !protocolSvc.CutoverComplete(ctx) {
+			return
+		}
+		keepFaucetAttached(ctx, protocolSvc, botClient, appLogger)
+		attachRedeemer(ctx, protocolSvc, redeemer, appLogger, false)
+	}()
+}
+
 func runProtocolAccounts(
 	ctx context.Context,
 	protocolSvc *handlers.ProtocolService,
@@ -71,11 +94,10 @@ func runProtocolAccounts(
 	}
 
 	// The wallets already exist, so the cutover is history. Nothing on chain
-	// from here — just point the faucet at what is already there.
+	// from here, and AttachProtocolAccounts has already pointed this process at
+	// what is there.
 	if protocolSvc.CutoverComplete(ctx) {
 		appLogger.Logf("protocol accounts: already migrated — nothing to deploy, sweep or hand over")
-		keepFaucetAttached(ctx, protocolSvc, botClient, appLogger)
-		attachRedeemer(ctx, protocolSvc, redeemer, appLogger, false)
 		ensureRecoveryOwners(ctx, protocolSvc, appLogger)
 		ensureFaucetBatcher(ctx, protocolSvc, appLogger)
 		return

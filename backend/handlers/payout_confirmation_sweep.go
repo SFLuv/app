@@ -77,7 +77,9 @@ func (a *AppService) ResolveUnconfirmedPayouts(ctx context.Context) {
 func (a *AppService) resolveUnconfirmedPayout(ctx context.Context, row *structs.PayoutLedgerRow) error {
 	// Only the Safe's transfers can be searched. A row from the old key's era
 	// is left for an admin rather than concluded on evidence that cannot exist.
-	held, err := a.protocolSvc.FaucetSafeHeldAt(ctx, row.CreatedAt)
+	// Judged by when it was sent: money held in escrow can go out long after it
+	// was earned.
+	held, err := a.protocolSvc.FaucetSafeHeldAt(ctx, payoutSentAround(row))
 	if err != nil {
 		return err
 	}
@@ -98,7 +100,8 @@ func (a *AppService) resolveUnconfirmedPayout(ctx context.Context, row *structs.
 	// Abandoned before any send: its attempt began, but neither path wrote
 	// anything down, and both write before they send. The queue it waited in
 	// died with the process, so it cannot go out now.
-	if row.State == db.PayoutStatePending && row.LastError == "" && row.AttemptStartedAt != nil && row.OperationSender == "" {
+	abandoned := row.State == db.PayoutStateReleasing || (row.State == db.PayoutStatePending && row.LastError == "")
+	if abandoned && row.AttemptStartedAt != nil && row.OperationSender == "" {
 		return a.concludePayoutNotSent(ctx, row, fmt.Sprintf(
 			"abandoned before it was sent: its attempt began at %s and nothing was recorded as sent",
 			row.AttemptStartedAt.UTC().Format(time.RFC3339)))
@@ -134,6 +137,15 @@ func (a *AppService) resolveUnconfirmedPayout(ctx context.Context, row *structs.
 	return nil
 }
 
+// payoutSentAround is when a row's last attempt began, or when the row was made
+// if it predates attempts being stamped.
+func payoutSentAround(row *structs.PayoutLedgerRow) time.Time {
+	if row.AttemptStartedAt != nil {
+		return *row.AttemptStartedAt
+	}
+	return row.CreatedAt
+}
+
 // lastPayoutAttempt is the latest a row's last attempt can have been sponsored:
 // every write to the row comes at or after the attempt that made it.
 func lastPayoutAttempt(row *structs.PayoutLedgerRow) time.Time {
@@ -155,14 +167,9 @@ func (a *AppService) resolveJournaledPayout(ctx context.Context, row *structs.Pa
 	if !ok {
 		return fmt.Errorf("operation nonce %q is not a number", row.OperationNonce)
 	}
-	since := row.CreatedAt
-	if row.AttemptStartedAt != nil {
-		since = *row.AttemptStartedAt
-	}
-
 	search, err := a.protocolSvc.FindFaucetOperation(ctx, JournaledOperation{
 		Hash: row.OperationHash, Sender: row.OperationSender, Nonce: nonce,
-		ValidUntil: row.OperationValidUntil, Since: since,
+		ValidUntil: row.OperationValidUntil, Since: payoutSentAround(row),
 	}, common.HexToAddress(row.RecipientAddress), amount)
 	if err != nil {
 		return err
@@ -181,7 +188,7 @@ func (a *AppService) resolveJournaledPayout(ctx context.Context, row *structs.Pa
 // settleConfirmedPayout marks the row paid with the transfer that was found,
 // then settles what it paid for.
 func (a *AppService) settleConfirmedPayout(ctx context.Context, row *structs.PayoutLedgerRow, txHash string) error {
-	settled, err := a.db.SettleUnresolvedPayout(ctx, row.ID, txHash, row.CreatedAt.UTC().Year())
+	settled, err := a.db.SettleUnresolvedPayout(ctx, row.ID, txHash, payoutSentAround(row).UTC().Year())
 	if err != nil || !settled {
 		return err
 	}
@@ -228,7 +235,19 @@ func (a *AppService) settleConfirmedPayout(ctx context.Context, row *structs.Pay
 
 // concludePayoutNotSent turns a row that provably never landed into an ordinary
 // not-sent failure and puts what it paid for back in line to be paid.
+//
+// Money that was being held goes back to being held, and nothing it paid for
+// changes: the person has done what was asked of them, and the next pass sends
+// it again.
 func (a *AppService) concludePayoutNotSent(ctx context.Context, row *structs.PayoutLedgerRow, reason string) error {
+	if row.EscrowedAt != nil {
+		returned, err := a.db.ConcludeReleaseNotSent(ctx, row.ID, row.OperationHash, row.OperationSender, reason)
+		if err == nil && returned {
+			a.logger.Logf("payout confirmation sweep: the release of payout %d (%s %s) never landed, so it is held again: %s", row.ID, row.Source, row.SourceRef, reason)
+		}
+		return err
+	}
+
 	concluded, err := a.db.ConcludePayoutNotSent(ctx, row.ID, row.OperationHash, row.OperationSender, reason)
 	if err != nil || !concluded {
 		return err
@@ -274,10 +293,25 @@ func (a *AppService) concludePayoutNotSent(ctx context.Context, row *structs.Pay
 		return nil
 	}
 
-	// A payout error holds a step out of the payout loop until a retry is
-	// requested, which is what an improver pressing retry does. The sweep asks
-	// on their behalf: the row is now a plain not-sent failure, so the retry
-	// re-arms it and sends it once.
+	return a.requeueWorkflowPayout(ctx, row)
+}
+
+// requeueWorkflowPayout puts a bounty whose payout sent nothing back in line and
+// runs the line.
+//
+// A payout error holds a step out of the payout loop until a retry is requested,
+// which is what an improver pressing retry does. This asks on their behalf: the
+// ledger row says nothing was sent, so the retry re-arms it and sends it once.
+func (a *AppService) requeueWorkflowPayout(ctx context.Context, row *structs.PayoutLedgerRow) error {
+	workflowID, stepID, ok := workflowPayoutRef(row)
+	if !ok {
+		return nil
+	}
+	alreadyPaid, err := a.db.WorkflowPayoutTargetSettled(ctx, workflowID, stepID)
+	if err != nil || alreadyPaid {
+		return err
+	}
+
 	if stepID == "" {
 		err = a.db.MarkWorkflowManagerPayoutFailed(ctx, workflowID, workflowPayoutErrorTransferFailed)
 		if err == nil {

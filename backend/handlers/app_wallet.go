@@ -58,12 +58,12 @@ func (a *AppService) AddWallet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wallet.Owner = *userDid
-	if wallet.Id == nil {
-		id := 0
-		wallet.Id = &id
+	id, err := a.recordWallet(r.Context(), &wallet)
+	if reason, refused := walletRefusal(err); refused {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(reason))
+		return
 	}
-
-	id, err := a.db.AddWallet(r.Context(), &wallet)
 	if err != nil {
 		a.logger.Logf("error adding wallet:\n  %#v\nfor user %s: %s", wallet, *userDid, err.Error())
 		w.WriteHeader(http.StatusInternalServerError)

@@ -214,11 +214,32 @@ func (a *AppDB) InsertProtocolSigner(ctx context.Context, accountKey, eoaAddress
 // activating would leave it with no signer at all, which is worse — the Safe
 // would be fine and the backend would have forgotten how to sign for it.
 func (a *AppDB) PromoteProtocolSigner(ctx context.Context, accountKey string, signerID int64, activationTx, retiredReason string) error {
+	return a.promoteProtocolSigner(ctx, accountKey, signerID, activationTx, retiredReason, false)
+}
+
+// AdoptProtocolSigner is PromoteProtocolSigner for a key the Safe is already
+// found to answer to. It may have been written off since, so it is taken out of
+// retirement in the same transaction; one that has been live before is not.
+func (a *AppDB) AdoptProtocolSigner(ctx context.Context, accountKey string, signerID int64, retiredReason string) error {
+	return a.promoteProtocolSigner(ctx, accountKey, signerID, "", retiredReason, true)
+}
+
+func (a *AppDB) promoteProtocolSigner(ctx context.Context, accountKey string, signerID int64, activationTx, retiredReason string, reinstate bool) error {
 	tx, err := a.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("error beginning a signer promotion: %w", err)
 	}
 	defer tx.Rollback(ctx)
+
+	if reinstate {
+		if _, err := tx.Exec(ctx, `
+			UPDATE protocol_account_signers
+			SET retired_at = NULL, retired_reason = ''
+			WHERE id = $2 AND account_key = $1 AND activated_at IS NULL;
+		`, accountKey, signerID); err != nil {
+			return fmt.Errorf("error reinstating signer %d of %s: %w", signerID, accountKey, err)
+		}
+	}
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE protocol_account_signers
@@ -242,19 +263,6 @@ func (a *AppDB) PromoteProtocolSigner(ctx context.Context, accountKey string, si
 
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("error committing a signer promotion: %w", err)
-	}
-	return nil
-}
-
-// AbandonProtocolSigner retires a key that was minted but never took, so a
-// failed rotation does not leave a row that looks like a pending one forever.
-func (a *AppDB) AbandonProtocolSigner(ctx context.Context, signerID int64, reason string) error {
-	if _, err := a.db.Exec(ctx, `
-		UPDATE protocol_account_signers
-		SET retired_at = NOW(), retired_reason = $2
-		WHERE id = $1 AND activated_at IS NULL AND retired_at IS NULL;
-	`, signerID, reason); err != nil {
-		return fmt.Errorf("error abandoning signer %d: %w", signerID, err)
 	}
 	return nil
 }

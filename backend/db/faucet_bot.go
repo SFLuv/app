@@ -782,13 +782,17 @@ func (s *BotDB) Redeem(ctx context.Context, id string, account string, chainID i
 	// distributed ahead of time but only become spendable the day before the
 	// event; legacy faucet events leave it NULL and keep gating on start_at
 	// exactly as before.
+	//
+	// Cancelling an event closes its codes whatever those dates say. They may
+	// already be printed or sent out, and the event will not pay.
 	row := tx.QueryRow(ctx, `
 		SELECT
 			c.event,
 			c.redeemed,
 			e.amount,
 			COALESCE(e.qr_live_at, e.start_at),
-			COALESCE(e.qr_expires_at, e.expiration)
+			COALESCE(e.qr_expires_at, e.expiration),
+			e.cancelled_at IS NOT NULL
 		FROM
 			codes c
 		JOIN
@@ -805,7 +809,8 @@ func (s *BotDB) Redeem(ctx context.Context, id string, account string, chainID i
 	var amount uint64
 	var redeemableAt int64
 	var expiration int64
-	err = row.Scan(&eventID, &codeRedeemed, &amount, &redeemableAt, &expiration)
+	var cancelled bool
+	err = row.Scan(&eventID, &codeRedeemed, &amount, &redeemableAt, &expiration, &cancelled)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, fmt.Errorf("code redeemed")
@@ -814,6 +819,12 @@ func (s *BotDB) Redeem(ctx context.Context, id string, account string, chainID i
 	}
 	if codeRedeemed {
 		return 0, fmt.Errorf("code redeemed")
+	}
+
+	// Answered as expired, which every version of both apps already explains.
+	// Before the start check, so nobody is told to come back later.
+	if cancelled {
+		return 0, fmt.Errorf("code expired")
 	}
 
 	currentTime := time.Now().Unix()
@@ -1041,7 +1052,9 @@ func (s *BotDB) AllocatedBalance(ctx context.Context) (uint64, error) {
 		FROM
 			events e
 		WHERE
-			e.expiration > EXTRACT(EPOCH from NOW());
+			e.expiration > EXTRACT(EPOCH from NOW())
+		AND
+			e.cancelled_at IS NULL;
 	`)
 	var allocated uint64
 	err := row.Scan(&allocated)
@@ -1120,6 +1133,8 @@ func (s *BotDB) AllocatedBalanceByOwner(ctx context.Context, owner string) (uint
 		WHERE
 			e.expiration > EXTRACT(EPOCH from NOW())
 		AND
+			e.cancelled_at IS NULL
+		AND
 			e.owner = $1;
 	`, owner)
 	var allocated uint64
@@ -1169,6 +1184,8 @@ func (s *BotDB) AllocatedBalanceByOrganization(ctx context.Context, orgId int64)
 			events e
 		WHERE
 			e.expiration > EXTRACT(EPOCH from NOW())
+		AND
+			e.cancelled_at IS NULL
 		AND
 			e.organization_id = $1;
 	`, orgId)

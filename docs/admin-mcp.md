@@ -18,9 +18,14 @@ re-checked live on every request.
    the admin's browser to `/oauth/authorize`.
 3. The backend validates the request (PKCE, registered redirect URI, scope) and
    redirects the browser to the SFLUV frontend page **`/mcp/authorize`**.
-4. That page logs the admin in via Privy (one click if already logged in), then
-   hands their Privy access token + the one-time `login_state` to the backend
-   `POST /oauth/mcp/complete`.
+4. That page logs the admin in via Privy, then asks: it shows the name the agent
+   gave itself, the host the access would go to, what can be read, and the
+   account signed in. Only pressing **Allow** hands the Privy access token, the
+   one-time `login_state` and `"approved": true` to the backend
+   `POST /oauth/mcp/complete`. Being signed in already is not an answer, and the
+   backend refuses a completion without one (`approval_required`). Connections
+   made before this step existed were disconnected by migration 1.100, and
+   connect again through it.
 5. The backend verifies the Privy token, enforces **active + admin**, mints a
    single-use authorization code bound to that admin's DID, and returns the URL
    to redirect back to the agent.
@@ -38,8 +43,12 @@ so the admin rarely re-logs in — but admin status is still re-checked on every
 - `POST /oauth/register` — dynamic client registration (redirect URIs must be
   https or loopback).
 - `GET /oauth/authorize` — validates the request; redirects to the frontend login.
+  An unregistered client or redirect URI is answered with a plain 400, never a
+  redirect.
+- `GET /oauth/mcp/login-info` — what the sign-in page shows about a pending
+  connection: audience, client name, host.
 - `POST /oauth/mcp/complete` — Privy bridge (frontend → backend); issues the auth
-  code after verifying admin.
+  code after the person allowed it and their access is verified.
 - `POST /oauth/token` — `authorization_code` and `refresh_token` grants.
 - `POST /mcp` — the MCP tool endpoint, gated by a valid AS access token + live
   admin check.

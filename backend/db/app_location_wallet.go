@@ -225,6 +225,31 @@ func (a *AppDB) UpdateLocationWalletSettings(ctx context.Context, userID string,
 	}
 	defer tx.Rollback(ctx)
 
+	// Money paid to a till is credited to the shop that has it, so a till being
+	// added has to be one of this merchant's own smart accounts. One already on
+	// the location stays as it is.
+	var notTheirs bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM UNNEST($3::text[]) AS requested(address)
+			WHERE NOT EXISTS (
+				SELECT 1 FROM location_payment_wallets p
+				WHERE p.location_id = $1 AND p.active = TRUE
+				AND LOWER(TRIM(p.wallet_address)) = LOWER(requested.address)
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM wallets w
+				WHERE w.owner = $2 AND w.active = TRUE AND w.is_eoa = FALSE
+				AND LOWER(TRIM(COALESCE(w.smart_address, ''))) = LOWER(requested.address)
+			)
+		);
+	`, locationID, userID, normalizedPaymentWallets).Scan(&notTheirs); err != nil {
+		return nil, fmt.Errorf("error verifying payment wallet ownership: %w", err)
+	}
+	if notTheirs {
+		return nil, fmt.Errorf("that wallet does not belong to this account")
+	}
+
 	var locationExists bool
 	if err := tx.QueryRow(ctx, `
 		SELECT

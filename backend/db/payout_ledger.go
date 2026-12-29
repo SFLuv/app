@@ -467,18 +467,37 @@ func (a *AppDB) MarkPayoutPaid(ctx context.Context, id int64, txHash string, pai
 	return nil
 }
 
-// ReturnPayoutToEscrow puts a failed release back where it came from. A failure
-// must never lose the row: the money is still owed.
-func (a *AppDB) ReturnPayoutToEscrow(ctx context.Context, id int64, previousState string, reason string) error {
-	if previousState != PayoutStateEscrowed && previousState != PayoutStateBackPayRequested {
-		previousState = PayoutStateEscrowed
-	}
+// ReturnPayoutToEscrow puts a release that provably sent nothing back where it
+// came from. A failure must never lose the row: the money is still owed.
+//
+// The attempt's operation goes with it, so a held row never carries one. The
+// next release writes down its own.
+func (a *AppDB) ReturnPayoutToEscrow(ctx context.Context, id int64, reason string) error {
 	if _, err := a.db.Exec(ctx, `
 		UPDATE payout_ledger
-		SET state = $2, last_error = $3, attempt_started_at = NULL, updated_at = NOW()
+		SET state = 'escrowed', last_error = $2, `+clearPayoutAttempt+`, updated_at = NOW()
 		WHERE id = $1 AND state = 'releasing';
-	`, id, previousState, reason); err != nil {
-		return fmt.Errorf("error returning payout %d to %s (%s): %w", id, previousState, reason, err)
+	`, id, reason); err != nil {
+		return fmt.Errorf("error returning payout %d to escrow (%s): %w", id, reason, err)
+	}
+	return nil
+}
+
+// clearPayoutAttempt forgets an attempt that sent nothing.
+const clearPayoutAttempt = `attempt_started_at = NULL, operation_hash = '', operation_sender = '',
+		    operation_nonce = NULL, operation_valid_until = NULL`
+
+// MarkReleaseUnconfirmed records that a held payout was submitted but not
+// confirmed. The money may be out, so it does not go back to escrow, where the
+// next pass would send it again: it becomes an ordinary unconfirmed payout and
+// the confirmation sweep settles it from the chain.
+func (a *AppDB) MarkReleaseUnconfirmed(ctx context.Context, id int64, reason string) error {
+	if _, err := a.db.Exec(ctx, `
+		UPDATE payout_ledger
+		SET state = 'pending', last_error = $2, updated_at = NOW()
+		WHERE id = $1 AND state = 'releasing';
+	`, id, PayoutUnconfirmedPrefix+reason); err != nil {
+		return fmt.Errorf("error marking the release of payout %d unconfirmed: %w", id, err)
 	}
 	return nil
 }
@@ -486,6 +505,12 @@ func (a *AppDB) ReturnPayoutToEscrow(ctx context.Context, id int64, previousStat
 // ClaimEscrowedPayoutsForRelease moves this person's held rows to 'releasing'
 // and hands them back. The state change is the lock — two sweepers cannot claim
 // the same row, which is the same trick the workflow payout code already uses.
+//
+// Earlier years come too. A form signed in January answers for money held since
+// December, and nobody is asked for last year's form again.
+//
+// A held row that still carries an operation is left for the confirmation
+// sweep: an earlier release may have sent it, and only the chain can say.
 func (a *AppDB) ClaimEscrowedPayoutsForRelease(ctx context.Context, userID string, taxYear int, states []string) ([]*structs.PayoutLedgerRow, error) {
 	rows, err := a.db.Query(ctx, `
 		UPDATE payout_ledger
@@ -493,7 +518,8 @@ func (a *AppDB) ClaimEscrowedPayoutsForRelease(ctx context.Context, userID strin
 		    released_at = NOW(), updated_at = NOW()
 		WHERE id IN (
 			SELECT id FROM payout_ledger
-			WHERE user_id = $1 AND tax_year = $2 AND state = ANY($3)
+			WHERE user_id = $1 AND tax_year <= $2 AND state = ANY($3)
+			AND operation_hash = ''
 			ORDER BY created_at ASC
 			FOR UPDATE SKIP LOCKED
 		)
@@ -629,12 +655,13 @@ func (a *AppDB) AttributeUnlinkedPayouts(ctx context.Context, userID string, add
 	return tag.RowsAffected(), nil
 }
 
-// ListPayoutsForUserYear backs the escrow panel a person sees.
-func (a *AppDB) ListPayoutsForUserYear(ctx context.Context, userID string, taxYear int, states []string) ([]*structs.PayoutLedgerRow, error) {
+// ListPayoutsThroughYear backs the escrow panel a person sees. Earlier years are
+// included, so money held in December is still shown in January.
+func (a *AppDB) ListPayoutsThroughYear(ctx context.Context, userID string, taxYear int, states []string) ([]*structs.PayoutLedgerRow, error) {
 	rows, err := a.db.Query(ctx,
 		`SELECT `+payoutLedgerColumns+`
 		 FROM payout_ledger
-		 WHERE user_id = $1 AND tax_year = $2 AND state = ANY($3)
+		 WHERE user_id = $1 AND tax_year <= $2 AND state = ANY($3)
 		 ORDER BY created_at ASC;`, userID, taxYear, states)
 	if err != nil {
 		return nil, fmt.Errorf("error listing payouts for %s: %w", userID, err)
@@ -698,14 +725,18 @@ func (a *AppDB) ListUsersWithOpenEscrow(ctx context.Context) ([]EscrowHolder, er
 // ListUsersWithHeldMoneyAndClearedFilings finds escrow that should already have
 // gone out — a release interrupted by a crash, or one whose transfer was
 // failing when the filing completed. Without this pass that money waits for a
-// human to notice.
+// human to notice. A filing for a later year counts, as it does for the release.
 func (a *AppDB) ListUsersWithHeldMoneyAndClearedFilings(ctx context.Context) ([]EscrowHolder, error) {
 	rows, err := a.db.Query(ctx, `
 		SELECT p.user_id, p.tax_year, MIN(p.escrowed_at), COALESCE(SUM(p.amount_base),0)::text, COUNT(*)
 		FROM payout_ledger p
-		JOIN w9_filings f ON f.user_id = p.user_id AND f.tax_year = p.tax_year
 		WHERE p.state = 'escrowed'
-		AND f.status IN ('completed','legacy_approved','manually_cleared')
+		AND p.operation_hash = ''
+		AND EXISTS (
+			SELECT 1 FROM w9_filings f
+			WHERE f.user_id = p.user_id AND f.tax_year >= p.tax_year
+			AND f.status IN ('completed','legacy_approved','manually_cleared')
+		)
 		GROUP BY p.user_id, p.tax_year;
 	`)
 	if err != nil {
@@ -725,7 +756,8 @@ func (a *AppDB) ListUsersWithHeldMoneyAndClearedFilings(ctx context.Context) ([]
 	return out, rows.Err()
 }
 
-// SumUserEscrowAndBackPay returns what is held and what is owed for one person.
+// SumUserEscrowAndBackPay returns what is held and what is owed for one person,
+// for the year and any before it.
 func (a *AppDB) SumUserEscrowAndBackPay(ctx context.Context, userID string, taxYear int) (escrowed *big.Int, escrowedCount int, backPay *big.Int, backPayCount int, err error) {
 	var escrowedStr, backPayStr string
 	if err := a.db.QueryRow(ctx, `
@@ -734,7 +766,7 @@ func (a *AppDB) SumUserEscrowAndBackPay(ctx context.Context, userID string, taxY
 			COUNT(*) FILTER (WHERE state IN ('escrowed','releasing')),
 			'0'::text,
 			0
-		FROM payout_ledger WHERE user_id = $1 AND tax_year = $2;
+		FROM payout_ledger WHERE user_id = $1 AND tax_year <= $2;
 	`, userID, taxYear).Scan(&escrowedStr, &escrowedCount, &backPayStr, &backPayCount); err != nil {
 		return nil, 0, nil, 0, fmt.Errorf("error summing holds for %s: %w", userID, err)
 	}
@@ -779,7 +811,8 @@ func (a *AppDB) SumUserEarnedForYear(ctx context.Context, userID string, taxYear
 }
 
 // ListW9AdminRows is the per-person table in the Tax & Escrow panel: everyone
-// with money held or owed, plus their filing state.
+// with money held or owed, plus their filing state. A row per year, earlier
+// years included: money held in December is still held in January.
 func (a *AppDB) ListW9AdminRows(ctx context.Context, taxYear int) ([]structs.W9AdminRow, error) {
 	rows, err := a.db.Query(ctx, `
 		SELECT
@@ -801,7 +834,7 @@ func (a *AppDB) ListW9AdminRows(ctx context.Context, taxYear int) ([]structs.W9A
 		LEFT JOIN users u ON u.id = p.user_id
 		LEFT JOIN w9_filings f ON f.user_id = p.user_id AND f.tax_year = p.tax_year
 		WHERE p.user_id IS NOT NULL
-		AND p.tax_year = $1
+		AND p.tax_year <= $1
 		GROUP BY p.user_id, u.contact_name, u.contact_email, p.tax_year, f.status, f.completed_at
 		HAVING COUNT(*) FILTER (
 			WHERE p.state IN ('escrowed','releasing','expired','back_pay_requested')) > 0
@@ -874,25 +907,76 @@ func (a *AppDB) MarkPayoutUnconfirmed(ctx context.Context, id int64, reason stri
 	return nil
 }
 
+// PayoutRetry is what a payout being attempted again is now for. The person may
+// have changed wallet since the first attempt, and the year may have turned. The
+// row has to say where the money actually goes: the confirmation sweep looks for
+// a transfer to the address written here.
+type PayoutRetry struct {
+	UserID           string
+	RecipientAddress string
+	AmountBase       string
+	TaxYear          int
+}
+
+// rearmPayout is the write both re-arms share. The last attempt's operation goes
+// with it: only a row that provably never sent anything is re-armed, and the
+// next attempt writes down its own.
+const rearmPayout = `
+		UPDATE payout_ledger
+		SET state = 'pending', last_error = '', attempts = attempts + 1, updated_at = NOW(),
+		    user_id = COALESCE(NULLIF($2, ''), user_id), recipient_address = $3,
+		    amount_base = $4::numeric, tax_year = $5, ` + clearPayoutAttempt
+
 // RearmFailedPayout puts a payout that failed without sending anything back to
 // 'pending' so it can be attempted again. Only rows the payout service marked
 // as not sent qualify; a 'failed' row without that marker predates it and may
 // record a send whose outcome was never known, so it is left for an admin.
-func (a *AppDB) RearmFailedPayout(ctx context.Context, id int64) (bool, error) {
-	// The last attempt's operation goes with it: only a row whose operation
-	// provably never sent anything is re-armed, and the next attempt writes
-	// down its own.
-	tag, err := a.db.Exec(ctx, `
-		UPDATE payout_ledger
-		SET state = 'pending', last_error = '', attempts = attempts + 1, updated_at = NOW(),
-		    attempt_started_at = NULL, operation_hash = '', operation_sender = '', operation_nonce = NULL,
-		    operation_valid_until = NULL
-		WHERE id = $1 AND state = 'failed' AND starts_with(last_error, $2);
-	`, id, PayoutNotSentPrefix)
+func (a *AppDB) RearmFailedPayout(ctx context.Context, id int64, retry PayoutRetry) (bool, error) {
+	tag, err := a.db.Exec(ctx, rearmPayout+`
+		WHERE id = $1 AND state = 'failed' AND starts_with(last_error, $6);
+	`, id, retry.UserID, retry.RecipientAddress, retry.AmountBase, retry.TaxYear, PayoutNotSentPrefix)
 	if err != nil {
 		return false, fmt.Errorf("error re-arming payout %d: %w", id, err)
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// RearmRefusedPayout puts a payout that was refused back to 'pending' so it can
+// be decided again. Refusing is the only thing that cancels a row, and it
+// happens before anything is sent, so every cancelled row qualifies. Whether it
+// is paid this time is the decision's to make, not this one's.
+func (a *AppDB) RearmRefusedPayout(ctx context.Context, id int64, retry PayoutRetry) (bool, error) {
+	tag, err := a.db.Exec(ctx, rearmPayout+`
+		WHERE id = $1 AND state = 'cancelled';
+	`, id, retry.UserID, retry.RecipientAddress, retry.AmountBase, retry.TaxYear)
+	if err != nil {
+		return false, fmt.Errorf("error re-arming refused payout %d: %w", id, err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// ListRefusedWorkflowPayouts is the bounties refused for want of a form. Unlike
+// a redemption code they have nobody to present them again.
+func (a *AppDB) ListRefusedWorkflowPayouts(ctx context.Context, userID string) ([]*structs.PayoutLedgerRow, error) {
+	rows, err := a.db.Query(ctx,
+		`SELECT `+payoutLedgerColumns+`
+		 FROM payout_ledger
+		 WHERE user_id = $1 AND state = 'cancelled' AND source IN ($2, $3)
+		 ORDER BY created_at ASC;`, userID, PayoutSourceWorkflowStep, PayoutSourceWorkflowManager)
+	if err != nil {
+		return nil, fmt.Errorf("error listing refused workflow payouts for %s: %w", userID, err)
+	}
+	defer rows.Close()
+
+	out := []*structs.PayoutLedgerRow{}
+	for rows.Next() {
+		row, err := scanPayoutRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("error scanning payout row: %w", err)
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
 }
 
 // MarkPayoutAttemptStarted stamps the moment a payout is handed to the faucet.
@@ -1094,10 +1178,17 @@ func (a *AppDB) MarkPayoutCancelled(ctx context.Context, id int64, reason string
 // faucet queue, four for the operation, two verifying), so a row still pending
 // and unmarked after that has nobody left to finish it. Before this, such a row
 // stayed pending forever and its redemption code stayed spent with it.
+//
+// A release abandoned the same way is taken up on the same terms. So is a held
+// row that still carries an operation: a release used to go back to escrow even
+// when its outcome was not known, and sending one of those again could pay it
+// twice.
 const unresolvedPayoutClause = `(
 	(state = 'pending' AND starts_with(last_error, '` + PayoutUnconfirmedPrefix + `'))
 	OR (state = 'failed' AND NOT starts_with(last_error, '` + PayoutNotSentPrefix + `'))
 	OR (state = 'pending' AND last_error = '' AND COALESCE(attempt_started_at, created_at) < NOW() - INTERVAL '15 minutes')
+	OR (state = 'releasing' AND COALESCE(attempt_started_at, updated_at) < NOW() - INTERVAL '15 minutes')
+	OR (state = 'escrowed' AND operation_hash <> '')
 )`
 
 // ListUnresolvedPayouts is what the confirmation sweep works through, oldest
@@ -1162,6 +1253,22 @@ func (a *AppDB) ConcludePayoutNotSent(ctx context.Context, id int64, operationHa
 	`, id, PayoutNotSentPrefix+reason, strings.ToLower(operationHash), strings.ToLower(operationSender))
 	if err != nil {
 		return false, fmt.Errorf("error concluding payout %d not sent: %w", id, err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// ConcludeReleaseNotSent is ConcludePayoutNotSent for money that was being held:
+// it goes back to escrow, so the next pass sends it, rather than becoming a
+// failure somebody has to retry. Pinned to the journal in the same way.
+func (a *AppDB) ConcludeReleaseNotSent(ctx context.Context, id int64, operationHash string, operationSender string, reason string) (bool, error) {
+	tag, err := a.db.Exec(ctx, `
+		UPDATE payout_ledger
+		SET state = 'escrowed', last_error = $2, `+clearPayoutAttempt+`, updated_at = NOW()
+		WHERE id = $1 AND escrowed_at IS NOT NULL AND `+unresolvedPayoutClause+`
+		AND operation_hash = $3 AND operation_sender = $4;
+	`, id, PayoutNotSentPrefix+reason, strings.ToLower(operationHash), strings.ToLower(operationSender))
+	if err != nil {
+		return false, fmt.Errorf("error returning payout %d to escrow: %w", id, err)
 	}
 	return tag.RowsAffected() > 0, nil
 }

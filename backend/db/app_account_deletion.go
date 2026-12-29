@@ -18,6 +18,7 @@ const (
 	deleteReasonContactDelete   = "contact_delete"
 	deleteReasonPonderDelete    = "ponder_delete"
 	deleteReasonWalletSettings  = "wallet_settings_update"
+	deleteReasonWalletOwnership = "held_by_another_account"
 )
 
 var (

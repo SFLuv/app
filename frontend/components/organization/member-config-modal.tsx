@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Crown, Loader2, Shield, Trash2 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -117,10 +117,20 @@ export function MemberConfigModal({
   const [crmGranted, setCrmGranted] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
 
-  // Re-seeded whenever a different person is opened, so the draft never starts
-  // from the last member's answer.
+  // Seeded when a person is opened, so the draft never starts from the last
+  // member's answer, and once more if their permissions arrive after the dialog
+  // did. Never again while it stays open: seeding on every new `permissions`
+  // object put the saved boxes back over ones just ticked whenever the list
+  // behind the dialog fetched again.
+  const seededFor = useRef<string | null>(null)
   useEffect(() => {
-    if (!open || !member) return
+    if (!open || !member) {
+      seededFor.current = null
+      return
+    }
+    const key = `${member.user_id}:${permissions ? "loaded" : "loading"}`
+    if (seededFor.current === key) return
+    seededFor.current = key
     setRole(member.role)
     setMode(permissions?.mode === "inherit" ? "inherit" : "custom")
     setGranted(new Set(permissions?.granted ?? []))
