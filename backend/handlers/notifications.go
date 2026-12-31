@@ -69,6 +69,29 @@ func (a *AppService) notificationFeed(
 
 	isAdmin := a.IsAdmin(ctx, userId)
 
+	// A team's own reminders take their labels from the database, read once
+	// for the feed and only if it holds one.
+	var customTopics map[string]structs.NotificationTopicDefinition
+	customLabel := func(topic string) (string, bool) {
+		if _, custom := structs.CustomNotificationIdOfTopic(topic); !custom {
+			return "", false
+		}
+		if customTopics == nil {
+			customTopics = map[string]structs.NotificationTopicDefinition{}
+			if orgId, err := a.db.HouseOrganizationId(ctx); err == nil {
+				if found, err := a.db.CustomNotificationTopics(ctx, orgId); err == nil {
+					customTopics = found
+				}
+			}
+		}
+		def, ok := customTopics[topic]
+		if !ok {
+			// Deleted since it was sent.
+			return "Team reminder", true
+		}
+		return def.Label, true
+	}
+
 	decorate := func(items []structs.UserNotification) {
 		for i := range items {
 			detail := items[i].Internal
@@ -78,6 +101,8 @@ func (a *AppService) notificationFeed(
 			detail.SetLabel = structs.NotificationSetLabel(detail.Set)
 			if topic, ok := structs.NotificationTopic(detail.Topic); ok {
 				detail.TopicLabel = topic.Label
+			} else if label, ok := customLabel(detail.Topic); ok {
+				detail.TopicLabel = label
 			}
 			if detail.Resolved {
 				continue

@@ -19,6 +19,7 @@ import { formatCredentialLabel } from "@/lib/credential-labels"
 import { cn } from "@/lib/utils"
 import type { OrgMemberEndpoints, OrganizationView, OrgRoleType } from "@/types/organization"
 import { MemberDirectory } from "@/components/organization/member-directory"
+import { OrganizationSettingsCard } from "./organization-settings-card"
 import { organizationPanels } from "@/lib/organization-panels"
 
 const roleLabels: Record<OrgRoleType, string> = {
@@ -332,6 +333,8 @@ export function OrganizationPanel() {
           </div>
         </CardHeader>
       </Card>
+
+      <OrganizationSettingsCard org={org} canEdit={isAdmin} onSaved={() => void load()} />
 
       {(hasPanels || canRequest) && (
         <div className={cn("grid items-start gap-6", hasPanels && canRequest && "lg:grid-cols-2")}>

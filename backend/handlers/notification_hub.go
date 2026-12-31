@@ -103,10 +103,33 @@ func (a *AppService) GetNotificationHub(w http.ResponseWriter, r *http.Request) 
 		a.logger.Logf("notification hub: %s", err)
 		activity = map[string]structs.NotificationTopicActivity{}
 	}
+	// Teams' own reminders: listed with the topics so a team's routing can
+	// name them, but not with the groups, so the organization's routing grid
+	// leaves them out. Each belongs to the team that made it.
+	custom, err := a.db.CustomNotificationTopics(ctx, org.Id)
+	if err != nil {
+		a.logger.Logf("notification hub: %s", err)
+		custom = map[string]structs.NotificationTopicDefinition{}
+	}
+	topics := structs.NotificationTopicCatalog()
+	for _, def := range custom {
+		topics = append(topics, def)
+	}
+	sets := []structs.NotificationSetDefinition{}
+	for _, set := range structs.NotificationSetCatalog() {
+		if set.Id != structs.NotificationSetTeam {
+			sets = append(sets, set)
+		}
+	}
+	for i := range recent {
+		if def, ok := custom[recent[i].Topic]; ok {
+			recent[i].TopicLabel = def.Label
+		}
+	}
 
 	view := structs.NotificationHubView{
-		Sets:          structs.NotificationSetCatalog(),
-		Topics:        structs.NotificationTopicCatalog(),
+		Sets:          sets,
+		Topics:        topics,
 		Teams:         teams,
 		Members:       make([]structs.NotificationHubMember, 0, len(members)),
 		Routes:        routes,
@@ -117,9 +140,11 @@ func (a *AppService) GetNotificationHub(w http.ResponseWriter, r *http.Request) 
 		ManagedTeams:  access.teams,
 		MyUserId:      access.actor,
 		InboundEmail:  inboundEmailConfigured(),
-		Touchpoints:   structs.NotificationTouchpointCatalog(),
-		TopicActivity: activity,
-		GeneratedAt:   time.Now().UTC(),
+		// Read from the environment, as the watcher reads it at boot.
+		VulnerabilityWatch: vulnerabilityWatchConfigured(),
+		Touchpoints:        structs.NotificationTouchpointCatalog(),
+		TopicActivity:      activity,
+		GeneratedAt:        time.Now().UTC(),
 	}
 	if !access.admin {
 		scopeHubView(&view, access.teams)
@@ -395,6 +420,17 @@ func (a *AppService) SendTestNotification(w http.ResponseWriter, r *http.Request
 		return
 	}
 	topic, known := structs.NotificationTopic(strings.TrimSpace(req.Topic))
+	if customId, custom := structs.CustomNotificationIdOfTopic(strings.TrimSpace(req.Topic)); custom {
+		c, err := a.db.GetCustomNotification(r.Context(), org.Id, customId)
+		if err != nil {
+			a.logger.Logf("notification hub: test of %s: %s", req.Topic, err)
+			http.Error(w, "could not load that notification", http.StatusInternalServerError)
+			return
+		}
+		if c != nil {
+			topic, known = c.TopicDefinition(), true
+		}
+	}
 	if !known {
 		http.Error(w, "unknown topic: "+req.Topic, http.StatusBadRequest)
 		return
@@ -780,41 +816,10 @@ func (a *AppService) SetNotificationTeamRule(w http.ResponseWriter, r *http.Requ
 
 	var rule *structs.NotificationTeamDestinations
 	if req.Destinations != nil {
-		onTeam := map[string]bool{}
-		for _, id := range team.MemberIds {
-			onTeam[id] = true
-		}
-		hasChat := map[int64]bool{}
-		for _, chat := range team.Chats {
-			hasChat[chat.Id] = true
-		}
-		clean := structs.NotificationTeamDestinations{
-			Everyone:     req.Destinations.Everyone,
-			Members:      []structs.NotificationMemberDestination{},
-			EmailAddress: req.Destinations.EmailAddress && team.EmailAddress != "",
-			Chats:        []int64{},
-		}
-		seen := map[string]bool{}
-		for _, member := range req.Destinations.Members {
-			if !onTeam[member.UserId] {
-				http.Error(w, "a notification can only go to people on the team", http.StatusBadRequest)
-				return
-			}
-			if !seen[member.UserId] {
-				seen[member.UserId] = true
-				clean.Members = append(clean.Members, member)
-			}
-		}
-		seenChat := map[int64]bool{}
-		for _, id := range req.Destinations.Chats {
-			if !hasChat[id] {
-				http.Error(w, "add that chat to the team first", http.StatusBadRequest)
-				return
-			}
-			if !seenChat[id] {
-				seenChat[id] = true
-				clean.Chats = append(clean.Chats, id)
-			}
+		clean, refusal := cleanTeamDestinations(team, *req.Destinations)
+		if refusal != "" {
+			http.Error(w, refusal, http.StatusBadRequest)
+			return
 		}
 		rule = &clean
 	}
@@ -824,6 +829,47 @@ func (a *AppService) SetNotificationTeamRule(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// cleanTeamDestinations checks a rule names only the team's own people and
+// chats, drops repeats, and turns off the shared address when the team has
+// none. It returns the refusal to send when the rule names anything else.
+func cleanTeamDestinations(team *structs.NotificationTeam, given structs.NotificationTeamDestinations) (structs.NotificationTeamDestinations, string) {
+	onTeam := map[string]bool{}
+	for _, id := range team.MemberIds {
+		onTeam[id] = true
+	}
+	hasChat := map[int64]bool{}
+	for _, chat := range team.Chats {
+		hasChat[chat.Id] = true
+	}
+	clean := structs.NotificationTeamDestinations{
+		Everyone:     given.Everyone,
+		Members:      []structs.NotificationMemberDestination{},
+		EmailAddress: given.EmailAddress && team.EmailAddress != "",
+		Chats:        []int64{},
+	}
+	seen := map[string]bool{}
+	for _, member := range given.Members {
+		if !onTeam[member.UserId] {
+			return clean, "a notification can only go to people on the team"
+		}
+		if !seen[member.UserId] {
+			seen[member.UserId] = true
+			clean.Members = append(clean.Members, member)
+		}
+	}
+	seenChat := map[int64]bool{}
+	for _, id := range given.Chats {
+		if !hasChat[id] {
+			return clean, "add that chat to the team first"
+		}
+		if !seenChat[id] {
+			seenChat[id] = true
+			clean.Chats = append(clean.Chats, id)
+		}
+	}
+	return clean, ""
 }
 
 // GetNotificationHubAccess says whether the viewer can open the hub, and as

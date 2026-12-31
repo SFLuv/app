@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import type { NotificationHubView, NotificationTeam, NotificationTestResult } from "@/types/notifications"
 
-import { CATCH_ALL, isEmailTopic, plural, reachOf, type HubContext, type Reach } from "./notification-hub-shared"
+import { CATCH_ALL, TEAM_SET, isEmailTopic, plural, reachOf, type HubContext, type Reach } from "./notification-hub-shared"
 
 /**
  * The Who gets what tab, for organization admins: which teams get each topic,
@@ -52,7 +52,8 @@ export function NotificationHubRouting({
     const out = view.sets
       .map((set) => ({ set, topics: view.topics.filter((topic) => topic.set === set.id) }))
       .filter((group) => group.topics.length > 0)
-    const other = view.topics.filter((topic) => !known.has(topic.set))
+    // A team's own reminders belong to that team and are set on My Team, not routed here.
+    const other = view.topics.filter((topic) => !known.has(topic.set) && topic.set !== TEAM_SET)
     if (other.length > 0) out.push({ set: { id: "other", label: "Other", description: "" }, topics: other })
     return out
   }, [view])

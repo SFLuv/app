@@ -90,6 +90,7 @@ frontend/
 - `/map` — Full merchant location map
 - `/crm` — The CRM (house organization staff with CRM permissions): contacts, organizations, deals, Gmail inbox, meetings on Google Calendar
 - `/photo-gallery` — Every photo on the platform except chat and email images, plus uploaded logos and app renderings (house organization admins, and staff granted `admin.photos.view`)
+- `/my-team` — The notification teams a house organization member is on: members, routing, and the team's own scheduled reminders (team leads and team admins edit; see `docs/NOTIFICATION_HUB.md`)
 
 ## Core Domain Concepts
 

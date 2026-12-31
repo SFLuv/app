@@ -15,6 +15,7 @@ import type { NotificationHubEntry, NotificationHubView } from "@/types/notifica
 
 import {
   CATCH_ALL,
+  TEAM_SET,
   Warning,
   formatWhen,
   isEmailTopic,
@@ -194,8 +195,13 @@ export function NotificationHub() {
     return map
   }, [view, routes, teamsById, orgMemberIds])
 
+  // A team's own reminders are fixed on My Team, not on Who gets what, so they
+  // are left out of the count that links there.
   const nobodyTopics = useMemo(
-    () => (view?.topics ?? []).filter((topic) => reachByTopic.get(topic.id)?.kind === "nobody"),
+    () =>
+      (view?.topics ?? []).filter(
+        (topic) => topic.set !== TEAM_SET && reachByTopic.get(topic.id)?.kind === "nobody",
+      ),
     [view, reachByTopic],
   )
 
@@ -297,10 +303,19 @@ export function NotificationHub() {
         </span>
       </Warning>
     ) : null,
+    admin && view.vulnerability_watch === false ? (
+      <Warning key="vulnerabilities" tone="warning">
+        <span className="font-medium text-black dark:text-white">Software vulnerabilities aren&apos;t being watched.</span>{" "}
+        <span className="text-muted-foreground">
+          The server has no GitHub token (GITHUB_ALERTS_TOKEN), so high and critical dependency alerts on GitHub never
+          arrive here, whoever they go to.
+        </span>
+      </Warning>
+    ) : null,
     admin && nobodyTopics.length > 0 ? (
       <Warning key="topics" tone="warning">
         <span className="font-medium text-black dark:text-white">
-          {nobodyTopics.length === view.topics.length
+          {nobodyTopics.length === view.topics.filter((topic) => topic.set !== TEAM_SET).length
             ? "Every kind of notification would reach nobody right now."
             : `${nobodyTopics.length} ${plural(nobodyTopics.length, "kind", "kinds")} of notification would reach nobody right now.`}
         </span>{" "}

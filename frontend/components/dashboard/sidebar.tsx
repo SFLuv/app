@@ -20,6 +20,7 @@ import {
   Shield,
   SquareUserIcon,
   Store,
+  Users,
   Vote,
   Wallet,
   Wrench,
@@ -90,6 +91,28 @@ export function DashboardSidebar() {
       })
       .catch(() => {
         if (!cancelled) setCanOpenHub(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [siteFetch, status, user?.id])
+
+  // My Team is for anybody on one of the house organization's notification
+  // teams. The backend counts them; none hides the item.
+  const [canOpenMyTeam, setCanOpenMyTeam] = useState(false)
+  useEffect(() => {
+    if (status !== "authenticated" || !user) {
+      setCanOpenMyTeam(false)
+      return
+    }
+    let cancelled = false
+    siteFetch("/organizations/mine/my-teams/access")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { teams?: number } | null) => {
+        if (!cancelled) setCanOpenMyTeam(Boolean(body?.teams))
+      })
+      .catch(() => {
+        if (!cancelled) setCanOpenMyTeam(false)
       })
     return () => {
       cancelled = true
@@ -210,6 +233,7 @@ export function DashboardSidebar() {
       { title: "My Organization", icon: Building2, path: "/organization" },
     )
   }
+  if (canOpenMyTeam) items.push({ title: "My Team", icon: Users, path: "/my-team" })
   // Improver and voter are a person's own roles. The organization's roles
   // (affiliate, proposer, issuer, supervisor) sit inside My Organization.
   if (user?.isImprover) items.push({ title: "Improver Panel", icon: Wrench, path: "/improver" })

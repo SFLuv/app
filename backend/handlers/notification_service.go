@@ -167,7 +167,8 @@ func (n *NotificationService) Post(ctx context.Context, alert Alert) error {
 		return nil
 	}
 	topic, known := structs.NotificationTopic(alert.Topic)
-	if !known {
+	customId, custom := structs.CustomNotificationIdOfTopic(alert.Topic)
+	if !known && !custom {
 		return fmt.Errorf("unknown notification topic %q", alert.Topic)
 	}
 	if strings.TrimSpace(alert.Key) == "" {
@@ -183,6 +184,18 @@ func (n *NotificationService) Post(ctx context.Context, alert Alert) error {
 			return nil
 		}
 		return err
+	}
+
+	// A team's own reminder: its topic is in the database, not the catalog.
+	if custom {
+		c, err := n.db.GetCustomNotification(ctx, orgId, customId)
+		if err != nil {
+			return err
+		}
+		if c == nil {
+			return fmt.Errorf("no custom notification %d", customId)
+		}
+		topic = c.TopicDefinition()
 	}
 
 	id, created, err := n.db.PostInternalAlert(ctx, db.InternalAlert{

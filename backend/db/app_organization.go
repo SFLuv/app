@@ -125,18 +125,20 @@ func syncMemberIssuerScopesTx(ctx context.Context, tx pgx.Tx, orgId int64, extra
 func (a *AppDB) GetOrganizationByUser(ctx context.Context, userId string) (*structs.Organization, string, error) {
 	org := &structs.Organization{}
 	var role string
+	var fiscalMonth, fiscalDay *int
 	err := a.db.QueryRow(ctx, `
-		SELECT o.id, o.name, o.logo, o.is_house, o.created_at, o.updated_at, om.role
+		SELECT o.id, o.name, o.logo, o.is_house, o.created_at, o.updated_at, om.role, `+orgFiscalYearEndSQL+`
 		FROM organization_members om
 		JOIN organizations o ON o.id = om.organization_id
 		WHERE om.user_id = $1;
-	`, userId).Scan(&org.Id, &org.Name, &org.Logo, &org.IsHouse, &org.CreatedAt, &org.UpdatedAt, &role)
+	`, userId).Scan(&org.Id, &org.Name, &org.Logo, &org.IsHouse, &org.CreatedAt, &org.UpdatedAt, &role, &fiscalMonth, &fiscalDay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", nil
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("error getting organization for user: %w", err)
 	}
+	org.FiscalYearEnd = fiscalYearEnd(fiscalMonth, fiscalDay)
 	return org, role, nil
 }
 
@@ -167,16 +169,18 @@ func (a *AppDB) UserOrgHasApprovedRole(ctx context.Context, userId string, roleT
 // such organization rather than an error, so a bad id reads as 404.
 func (a *AppDB) GetOrganizationById(ctx context.Context, orgId int64) (*structs.Organization, error) {
 	var org structs.Organization
+	var fiscalMonth, fiscalDay *int
 	err := a.db.QueryRow(ctx, `
-		SELECT id, name, logo, is_house, created_at, updated_at
-		FROM organizations WHERE id = $1;
-	`, orgId).Scan(&org.Id, &org.Name, &org.Logo, &org.IsHouse, &org.CreatedAt, &org.UpdatedAt)
+		SELECT o.id, o.name, o.logo, o.is_house, o.created_at, o.updated_at, `+orgFiscalYearEndSQL+`
+		FROM organizations o WHERE o.id = $1;
+	`, orgId).Scan(&org.Id, &org.Name, &org.Logo, &org.IsHouse, &org.CreatedAt, &org.UpdatedAt, &fiscalMonth, &fiscalDay)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("error loading organization %d: %w", orgId, err)
 	}
+	org.FiscalYearEnd = fiscalYearEnd(fiscalMonth, fiscalDay)
 	return &org, nil
 }
 
@@ -359,6 +363,37 @@ func (a *AppDB) UpdateOrganizationName(ctx context.Context, orgId int64, name st
 	return nil
 }
 
+// orgFiscalYearEndSQL is an organization's fiscal year end as a month and a
+// day, the house organization's default standing in when it has none set. It
+// reads the organization as o.
+const orgFiscalYearEndSQL = `COALESCE(o.fiscal_year_end_month::int, CASE WHEN o.is_house THEN 6 END),
+	COALESCE(o.fiscal_year_end_day::int, CASE WHEN o.is_house THEN 30 END)`
+
+func fiscalYearEnd(month, day *int) *structs.FiscalYearEnd {
+	if month == nil || day == nil {
+		return nil
+	}
+	return &structs.FiscalYearEnd{Month: *month, Day: *day}
+}
+
+// SetOrganizationFiscalYearEnd sets, or with nil clears, an organization's
+// fiscal year end.
+func (a *AppDB) SetOrganizationFiscalYearEnd(ctx context.Context, orgId int64, end *structs.FiscalYearEnd) error {
+	var month, day *int
+	if end != nil {
+		month, day = &end.Month, &end.Day
+	}
+	_, err := a.db.Exec(ctx, `
+		UPDATE organizations
+		SET fiscal_year_end_month = $2, fiscal_year_end_day = $3, updated_at = NOW()
+		WHERE id = $1;
+	`, orgId, month, day)
+	if err != nil {
+		return fmt.Errorf("error saving the fiscal year end of organization %d: %w", orgId, err)
+	}
+	return nil
+}
+
 func (a *AppDB) UpdateOrganizationLogo(ctx context.Context, orgId int64, logo string) error {
 	_, err := a.db.Exec(ctx, `UPDATE organizations SET logo = $2, updated_at = NOW() WHERE id = $1;`, orgId, logo)
 	return err
@@ -405,6 +440,10 @@ func (a *AppDB) RemoveOrganizationMember(ctx context.Context, orgId int64, userI
 		if _, err := tx.Exec(ctx, `
 			DELETE FROM organization_members WHERE organization_id = $1 AND user_id = $2;
 		`, orgId, userId); err != nil {
+			return err
+		}
+		// Whatever only they were given on a notification team goes to its lead.
+		if err := reassignTeamsOfMemberTx(ctx, tx, orgId, userId); err != nil {
 			return err
 		}
 		return syncMemberRoleFlagsTx(ctx, tx, orgId, userId)
@@ -500,6 +539,10 @@ func (a *AppDB) LeaveOrganization(ctx context.Context, userId string) error {
 		if _, err := tx.Exec(ctx, `
 			DELETE FROM organization_members WHERE organization_id = $1 AND user_id = $2;
 		`, orgId, userId); err != nil {
+			return err
+		}
+		// Whatever only they were given on a notification team goes to its lead.
+		if err := reassignTeamsOfMemberTx(ctx, tx, orgId, userId); err != nil {
 			return err
 		}
 		return syncMemberRoleFlagsTx(ctx, tx, orgId, userId)
@@ -708,7 +751,7 @@ func (a *AppDB) SetOrganizationRoleStatus(ctx context.Context, orgId int64, role
 
 func (a *AppDB) ListOrganizations(ctx context.Context) ([]*structs.OrganizationView, error) {
 	rows, err := a.db.Query(ctx, `
-		SELECT o.id, o.name, o.logo, o.is_house, o.created_at, o.updated_at
+		SELECT o.id, o.name, o.logo, o.is_house, o.created_at, o.updated_at, `+orgFiscalYearEndSQL+`
 		FROM organizations o
 		ORDER BY o.name ASC;
 	`)
@@ -719,9 +762,11 @@ func (a *AppDB) ListOrganizations(ctx context.Context) ([]*structs.OrganizationV
 	views := []*structs.OrganizationView{}
 	for rows.Next() {
 		var org structs.Organization
-		if err := rows.Scan(&org.Id, &org.Name, &org.Logo, &org.IsHouse, &org.CreatedAt, &org.UpdatedAt); err != nil {
+		var fiscalMonth, fiscalDay *int
+		if err := rows.Scan(&org.Id, &org.Name, &org.Logo, &org.IsHouse, &org.CreatedAt, &org.UpdatedAt, &fiscalMonth, &fiscalDay); err != nil {
 			return nil, err
 		}
+		org.FiscalYearEnd = fiscalYearEnd(fiscalMonth, fiscalDay)
 		views = append(views, &structs.OrganizationView{Organization: org})
 	}
 	if err := rows.Err(); err != nil {
@@ -902,9 +947,9 @@ func (a *AppDB) GetOrganizationsByIds(ctx context.Context, ids []int64) (map[int
 	}
 
 	rows, err := a.db.Query(ctx, `
-		SELECT id, name, logo, is_house, created_at, updated_at
-		FROM organizations
-		WHERE id = ANY($1);
+		SELECT o.id, o.name, o.logo, o.is_house, o.created_at, o.updated_at, `+orgFiscalYearEndSQL+`
+		FROM organizations o
+		WHERE o.id = ANY($1);
 	`, ids)
 	if err != nil {
 		return nil, err
@@ -913,9 +958,11 @@ func (a *AppDB) GetOrganizationsByIds(ctx context.Context, ids []int64) (map[int
 
 	for rows.Next() {
 		org := &structs.Organization{}
-		if err := rows.Scan(&org.Id, &org.Name, &org.Logo, &org.IsHouse, &org.CreatedAt, &org.UpdatedAt); err != nil {
+		var fiscalMonth, fiscalDay *int
+		if err := rows.Scan(&org.Id, &org.Name, &org.Logo, &org.IsHouse, &org.CreatedAt, &org.UpdatedAt, &fiscalMonth, &fiscalDay); err != nil {
 			return nil, err
 		}
+		org.FiscalYearEnd = fiscalYearEnd(fiscalMonth, fiscalDay)
 		result[org.Id] = org
 	}
 

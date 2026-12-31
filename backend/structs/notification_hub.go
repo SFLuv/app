@@ -1,6 +1,7 @@
 package structs
 
 import (
+	"strconv"
 	"strings"
 	"time"
 )
@@ -29,6 +30,10 @@ const (
 	NotificationSetAdmin    = "admin"
 	NotificationSetSupport  = "support"
 	NotificationSetActivity = "activity"
+	// NotificationSetTeam holds the reminders a team sets for itself. Its
+	// topics are not in the catalog: each is one team's own, made in the app,
+	// and goes only to that team.
+	NotificationSetTeam = "team"
 )
 
 // NotificationSetDefinition names one group for the screens.
@@ -49,6 +54,8 @@ func NotificationSetCatalog() []NotificationSetDefinition {
 			Description: "Accounts running low, the backend failing its health check, and payouts that failed or never left."},
 		{Id: NotificationSetActivity, Label: "Activity",
 			Description: "Things worth knowing that need nothing doing: event signups and form signatures. They go straight to history."},
+		{Id: NotificationSetTeam, Label: "Team reminders",
+			Description: "Reminders a team sets for itself on My Team, on its own schedule. Each goes only to the team that made it."},
 	}
 }
 
@@ -81,6 +88,7 @@ const (
 	NotificationTopicUptime        = "dev.uptime"
 	NotificationTopicPayoutFailure = "dev.payout_failure"
 	NotificationTopicPayoutFunding = "dev.workflow_funding"
+	NotificationTopicVulnerability = "dev.vulnerability"
 
 	NotificationTopicOrganizationRole = "role.organization"
 	NotificationTopicWorkflowProposal = "workflow.proposal"
@@ -212,6 +220,9 @@ func NotificationTopicCatalog() []NotificationTopicDefinition {
 		NotificationTopicDefinition{Id: NotificationTopicPayoutFunding, Set: NotificationSetDev,
 			Label:       "Workflow funding shortfalls",
 			Description: "A recurring workflow reaching its start with too little in the faucet."},
+		NotificationTopicDefinition{Id: NotificationTopicVulnerability, Set: NotificationSetDev,
+			Label:       "Software vulnerabilities",
+			Description: "A high or critical security alert on one of our GitHub repositories' dependencies. Clears itself when the alert is fixed or dismissed on GitHub."},
 
 		NotificationTopicDefinition{Id: NotificationTopicEventSignup, Set: NotificationSetActivity,
 			Label:       "Event signups",
@@ -221,6 +232,29 @@ func NotificationTopicCatalog() []NotificationTopicDefinition {
 			Description: "Somebody signing a waiver or form on sfluv.org."},
 	)
 	return out
+}
+
+// Custom topics. A team's own reminder posts under "custom.<id>", routed to
+// that team alone. They are not in the catalog, which is fixed in code; the
+// database holds them, and the hub looks them up there.
+const customTopicPrefix = "custom."
+
+// CustomNotificationTopicId is the topic one custom notification posts under.
+func CustomNotificationTopicId(id int64) string {
+	return customTopicPrefix + strconv.FormatInt(id, 10)
+}
+
+// CustomNotificationIdOfTopic reads the custom notification id out of a topic,
+// and reports whether the topic is a custom one at all.
+func CustomNotificationIdOfTopic(topic string) (int64, bool) {
+	if !strings.HasPrefix(topic, customTopicPrefix) {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(strings.TrimPrefix(topic, customTopicPrefix), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }
 
 // NotificationTopic looks a topic up. The catch-all is not a topic.
@@ -375,6 +409,9 @@ func NotificationTouchpointCatalog() []NotificationTouchpointDefinition {
 		{Id: "platform.w9", Group: "The platform itself", Label: "W-9 failed twice",
 			Topics:      []string{NotificationTopicW9},
 			Description: "Somebody whose W-9 failed the IRS check twice. The chat line leaves out their tax details."},
+		{Id: "platform.vulnerabilities", Group: "The platform itself", Label: "Dependency security alerts",
+			Topics:      []string{NotificationTopicVulnerability},
+			Description: "GitHub's Dependabot alerts for the organization's repositories, checked every hour. One notification per package with a high or critical alert, retracted once GitHub closes it."},
 	}
 }
 
@@ -578,6 +615,10 @@ type NotificationHubView struct {
 	// InboundEmail says whether the backend can receive mail at all, so the
 	// screen can say the email topics are dead until it is set up.
 	InboundEmail bool `json:"inbound_email"`
+	// VulnerabilityWatch says whether the backend can read GitHub's security
+	// alerts, so the screen can say Software vulnerabilities never fires until
+	// it is set up.
+	VulnerabilityWatch bool `json:"vulnerability_watch"`
 	// Touchpoints is every way in and the topics each posts under, for the
 	// visualizer.
 	Touchpoints []NotificationTouchpointDefinition `json:"touchpoints"`

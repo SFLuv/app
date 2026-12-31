@@ -23,6 +23,7 @@ import {
   type NotificationTeam,
   type NotificationTeamDestinations,
   type NotificationTestResult,
+  type NotificationTopicDefinition,
 } from "@/types/notifications"
 
 import {
@@ -35,7 +36,7 @@ import {
   type HubContext,
 } from "./notification-hub-shared"
 
-type RuleRow = {
+export type RuleRow = {
   /** TEAM_RULE_DEFAULT, CATCH_ALL, or a topic id. */
   key: string
   label: string
@@ -93,14 +94,14 @@ export function NotificationHubTeamRouting({ view, hub }: { view: NotificationHu
 
       <TeamPeople key={`people-${team.id}`} team={team} hub={hub} canChooseAdmins={canChooseAdmins} />
       <TeamResources key={`resources-${team.id}`} team={team} hub={hub} />
-      <TeamRules key={`rules-${team.id}`} team={team} view={view} hub={hub} />
+      <TeamRules key={`rules-${team.id}`} team={team} topics={view.topics} hub={hub} />
     </div>
   )
 }
 
 // ── People: lead and team admins ─────────────────────────────────────────────
 
-function TeamPeople({ team, hub, canChooseAdmins }: { team: NotificationTeam; hub: HubContext; canChooseAdmins: boolean }) {
+export function TeamPeople({ team, hub, canChooseAdmins }: { team: NotificationTeam; hub: HubContext; canChooseAdmins: boolean }) {
   const { toast } = useToast()
   const [saving, setSaving] = useState(false)
   const members = team.member_ids.filter((id) => hub.orgMemberIds.has(id))
@@ -179,7 +180,7 @@ function TeamPeople({ team, hub, canChooseAdmins }: { team: NotificationTeam; hu
 
 // ── Where it can go: shared address and group chats ─────────────────────────
 
-function TeamResources({ team, hub }: { team: NotificationTeam; hub: HubContext }) {
+export function TeamResources({ team, hub }: { team: NotificationTeam; hub: HubContext }) {
   const { toast } = useToast()
   const [address, setAddress] = useState(team.email_address)
   const [saving, setSaving] = useState(false)
@@ -355,12 +356,29 @@ function TeamResources({ team, hub }: { team: NotificationTeam; hub: HubContext 
 
 // ── Routing: where each topic goes inside the team ──────────────────────────
 
-function TeamRules({ team, view, hub }: { team: NotificationTeam; view: NotificationHubView; hub: HubContext }) {
+/**
+ * Where each topic a team is given goes inside it. Only topics in `topics` get
+ * a row, so a caller can leave some out. `readOnly` shows the rules without
+ * Edit or Send test, for a member who can't change them.
+ */
+export function TeamRules({
+  team,
+  topics,
+  hub,
+  readOnly = false,
+  title = "Routing",
+}: {
+  team: NotificationTeam
+  topics: NotificationTopicDefinition[]
+  hub: HubContext
+  readOnly?: boolean
+  title?: string
+}) {
   const { toast } = useToast()
   const [editing, setEditing] = useState<RuleRow | null>(null)
   const [testing, setTesting] = useState<Set<string>>(new Set())
 
-  const topicById = new Map(view.topics.map((topic) => [topic.id, topic]))
+  const topicById = new Map(topics.map((topic) => [topic.id, topic]))
   const rows: RuleRow[] = [
     { key: TEAM_RULE_DEFAULT, label: "Anything without its own rule", testable: false },
     ...(team.topics.includes(CATCH_ALL)
@@ -424,7 +442,7 @@ function TeamRules({ team, view, hub }: { team: NotificationTeam; view: Notifica
   return (
     <section className="space-y-3">
       <div className="flex items-center gap-2">
-        <h3 className="text-base font-semibold text-black dark:text-white">Routing</h3>
+        <h3 className="text-base font-semibold text-black dark:text-white">{title}</h3>
         <InfoTip label="About team routing">
           Where each kind of notification this team is given goes inside it. A topic without its own rule follows
           &ldquo;Anything without its own rule&rdquo;; until that is set, everyone on the team gets it in the app and on
@@ -445,18 +463,20 @@ function TeamRules({ team, view, hub }: { team: NotificationTeam; view: Notifica
               </div>
               <p className="break-words text-sm text-muted-foreground">{describeRule(ruleFor(row.key), team, hub.memberById)}</p>
             </div>
-            <div className="flex items-center gap-2 sm:shrink-0">
-              <Button variant="outline" size="sm" onClick={() => setEditing(row)}>
-                <Pencil className="mr-2 h-4 w-4" />
-                Edit
-              </Button>
-              {row.testable ? (
-                <Button variant="ghost" size="sm" onClick={() => void sendTest(row)} disabled={testing.has(row.key)}>
-                  {testing.has(row.key) ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                  Send test
+            {readOnly ? null : (
+              <div className="flex items-center gap-2 sm:shrink-0">
+                <Button variant="outline" size="sm" onClick={() => setEditing(row)}>
+                  <Pencil className="mr-2 h-4 w-4" />
+                  Edit
                 </Button>
-              ) : null}
-            </div>
+                {row.testable ? (
+                  <Button variant="ghost" size="sm" onClick={() => void sendTest(row)} disabled={testing.has(row.key)}>
+                    {testing.has(row.key) ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                    Send test
+                  </Button>
+                ) : null}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -478,7 +498,7 @@ function TeamRules({ team, view, hub }: { team: NotificationTeam; view: Notifica
   )
 }
 
-function RuleDialog({
+export function RuleDialog({
   team,
   hub,
   row,

@@ -281,6 +281,18 @@ func AddOrganizationRoutes(r *chi.Mux, a *handlers.AppService, s *handlers.BotSe
 	r.Put("/organizations/mine/notification-teams/{id}/rules", withActiveAuth(a.SetNotificationTeamRule, a))
 	r.Post("/organizations/mine/notification-hub/test", withActiveAuth(a.SendTestNotification, a))
 	r.Get("/organizations/mine/notification-hub/chats", withActiveAuth(a.SearchNotificationChats, a))
+	// My Team: the teams a member is on. Any member reads and can leave; a
+	// team's lead and admins manage its custom notifications. The handlers
+	// check which.
+	r.Get("/organizations/mine/my-teams", withActiveAuth(a.GetMyTeams, a))
+	r.Get("/organizations/mine/my-teams/access", withActiveAuth(a.GetMyTeamsAccess, a))
+	r.Post("/organizations/mine/notification-teams/{id}/leave", withActiveAuth(a.LeaveNotificationTeam, a))
+	r.Post("/organizations/mine/notification-teams/{id}/custom-notifications", withActiveAuth(a.CreateCustomNotification, a))
+	r.Put("/organizations/mine/notification-teams/{id}/custom-notifications/{cid}", withActiveAuth(a.UpdateCustomNotification, a))
+	r.Delete("/organizations/mine/notification-teams/{id}/custom-notifications/{cid}", withActiveAuth(a.DeleteCustomNotification, a))
+	// The fiscal year end: organization admins. Teams' quarterly, half-yearly
+	// and yearly reminders count from it.
+	r.Put("/organizations/mine/fiscal-year-end", withActiveAuth(a.SetMyOrganizationFiscalYearEnd, a))
 	r.Post("/organizations/join", withActiveAuth(a.JoinOrganization, a))
 
 	// Platform-admin org controls.
