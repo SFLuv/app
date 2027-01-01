@@ -7,8 +7,19 @@ export interface Organization {
   logo?: string | null
   /** SFLuv's own organization rather than a partner. Gates the administrative section. */
   is_house: boolean
+  /**
+   * The last day of the organization's fiscal year, if set. Teams' quarterly,
+   * half-yearly and yearly reminders count from it. SFLuv's defaults to June 30.
+   */
+  fiscal_year_end?: FiscalYearEnd | null
   created_at: string
   updated_at: string
+}
+
+/** A day of the year, as the last day of a fiscal year. Month is 1 to 12. */
+export interface FiscalYearEnd {
+  month: number
+  day: number
 }
 
 export interface OrganizationMember {

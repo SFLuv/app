@@ -184,6 +184,8 @@ export type NotificationHubView = {
   topic_activity?: Record<string, NotificationTopicActivity>
   /** When the backend read this view. */
   generated_at?: string
+  /** False while the backend has no GitHub token, so dependency alerts are not watched. */
+  vulnerability_watch?: boolean
 }
 
 /** One way somebody reaches us, or one thing the platform raises, and its topics. */
@@ -256,4 +258,84 @@ export type NotificationFeed = {
   sets: string[]
   /** Names of the notification teams this user is on. */
   teams?: string[]
+}
+
+// ── My Team: a team's own reminders ─────────────────────────────────────────
+
+/**
+ * How often a custom notification goes out. Quarterly, biannual and yearly
+ * follow the organization's fiscal year.
+ */
+export type CustomNotificationFrequency = "daily" | "weekly" | "monthly" | "quarterly" | "biannual" | "yearly"
+
+export const FISCAL_FREQUENCIES: CustomNotificationFrequency[] = ["quarterly", "biannual", "yearly"]
+
+/** When a custom notification goes out. Mirrors backend/structs/notification_custom.go. */
+export type CustomNotificationSchedule = {
+  frequency: CustomNotificationFrequency
+  /** "15:04", in the schedule time zone (Pacific). */
+  time: string
+  /** Weekly: 0 is Sunday. */
+  weekday: number
+  /** Monthly: 1 to 31; a shorter month uses its last day. */
+  day_of_month: number
+  /** Fiscal: days from the last day of each period. Negative is before. */
+  offset_days: number
+}
+
+/** The furthest a fiscal reminder can be from the end of its period. */
+export const CUSTOM_NOTIFICATION_MAX_OFFSET_DAYS = 180
+
+/** One reminder a team set for itself. */
+export type CustomNotification = {
+  id: number
+  team_id: number
+  /** "custom.<id>": its rule on the team is keyed by this. */
+  topic: string
+  label: string
+  description: string
+  schedule: CustomNotificationSchedule
+  /** The schedule in a sentence. */
+  summary: string
+  /** For a fiscal schedule, the days its periods end: "Sep 30, Dec 31, Mar 31 and Jun 30". */
+  period_ends?: string
+  paused: boolean
+  next_run_at?: string | null
+  last_run_at?: string | null
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+/** The body of a custom notification create or change. */
+export type CustomNotificationInput = {
+  label: string
+  description: string
+  schedule: CustomNotificationSchedule
+  paused: boolean
+  /** Who on the team gets it. Absent leaves its rule as it is. */
+  destinations?: NotificationTeamDestinations
+}
+
+/** A team the viewer is on, as My Team shows it. */
+export type MyTeam = NotificationTeam & {
+  my_role: "lead" | "admin" | "member"
+  /** Can change the team's rules and its custom notifications. */
+  can_manage: boolean
+  custom_notifications: CustomNotification[]
+}
+
+/** GET /organizations/mine/my-teams */
+export type MyTeamsView = {
+  teams: MyTeam[]
+  /** Everybody on these teams, for names. */
+  members: NotificationHubMember[]
+  /** Every topic these teams are given, their custom ones included. */
+  topics: NotificationTopicDefinition[]
+  fiscal_year_end?: { month: number; day: number } | null
+  /** An admin of the house organization, who can open the Notification Hub. */
+  can_edit_hub: boolean
+  my_user_id: string
+  /** The zone every schedule's time is in: "America/Los_Angeles". */
+  time_zone: string
 }

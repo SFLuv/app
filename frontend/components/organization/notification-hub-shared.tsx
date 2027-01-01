@@ -16,6 +16,12 @@ import {
 /** The catch-all route: teams here get every topic that has no team. */
 export const CATCH_ALL = "unrouted"
 
+/** The set a team's own custom notifications are in. Each goes only to the team that made it. */
+export const TEAM_SET = "team"
+
+/** Whether a topic is one of a team's custom notifications, "custom.<id>". */
+export const isCustomTopic = (topicId: string) => topicId.startsWith("custom.")
+
 export type Reach =
   | { kind: "teams" }
   | { kind: "catch-all" }

@@ -246,9 +246,38 @@ func (s *seeder) seedOrganizations() error {
 	if err != nil {
 		return err
 	}
-	_, err = s.app.SetNotificationTeamMembers(s.ctx, s.orgs["house"], team,
-		[]string{userID("theo"), userID("priya")}, userID("mina"))
-	return err
+	if _, err = s.app.SetNotificationTeamMembers(s.ctx, s.orgs["house"], team,
+		[]string{userID("theo"), userID("priya")}, userID("mina")); err != nil {
+		return err
+	}
+
+	// Two reminders the team set for itself on My Team: one weekly, and one
+	// that counts from the house organization's fiscal year (ends June 30).
+	reminders := []structs.CustomNotificationInput{
+		{
+			Label:       "Check in with new shops",
+			Description: "Call every shop that joined this week and ask how their first payments went.",
+			Schedule:    structs.CustomNotificationSchedule{Frequency: structs.ScheduleWeekly, Time: "10:00", Weekday: int(time.Friday)},
+		},
+		{
+			Label:       "Quarterly merchant report",
+			Description: "Pull redemptions by shop for the quarter that just ended and send it to the board.",
+			Schedule:    structs.CustomNotificationSchedule{Frequency: structs.ScheduleQuarterly, Time: "09:00", OffsetDays: 10},
+		},
+	}
+	for _, input := range reminders {
+		if err := input.Schedule.Validate(); err != nil {
+			return err
+		}
+		next, err := input.Schedule.Next(time.Now(), &structs.HouseFiscalYearEnd)
+		if err != nil {
+			return err
+		}
+		if _, err := s.app.CreateCustomNotification(s.ctx, s.orgs["house"], team, input, &next.At, userID("theo")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *seeder) seedImprovers() error {

@@ -10,10 +10,12 @@ touchpoint ──► NotificationService.Post(topic) ──► teams routed to t
                                                                                                            address; group chats
 ```
 
-- **Topic.** What a notification is about. Thirty-seven, listed in `structs.NotificationTopicCatalog()` and in
+- **Topic.** What a notification is about. Thirty-eight, listed in `structs.NotificationTopicCatalog()` and in
   the settings screen, grouped as Support and email, Requests and decisions, Infrastructure, and Activity.
+  On top of those, each team's own reminders are topics too (`custom.<id>`, under Team reminders): see
+  [Team reminders](#team-reminders).
 - **Touchpoint.** A way somebody reaches us, or something the platform raises on its own, and the topic ids it
-  posts under: `structs.NotificationTouchpointCatalog()`, 31 of them. Every topic is reached by at least one.
+  posts under: `structs.NotificationTouchpointCatalog()`, 32 of them. Every topic is reached by at least one.
 - **Team.** A named group of house-organization members (SFLuv's own organization). A person can be on any
   number of teams. A team is bounded by the organization at delivery time: somebody who leaves it stops
   receiving, whatever team rows still name them.
@@ -43,6 +45,56 @@ organization's admins and for team leads and team admins).
 - **Leads and team admins** get **Team routing** and **Recent** for their own teams.
   - On Team routing they add the team's shared address and group chats (found by name), set its rules, and
     send tests to their own team only.
+
+**My Team** (`/my-team`, in the menu for anybody on a team) is where a team's own members see it: who is on it,
+the topics it is given and who on it gets each one, and the team's reminders. Its lead and team admins also
+set its rules, places and reminders there, and anybody can leave a team there. Which topics a team is given
+stays on the Notification Hub, with the organization's admins.
+
+## Team reminders
+
+A team can set its own reminders on My Team: a label, optional details, and a schedule. Each is a topic of its
+own, `custom.<id>`, routed to the team that made it and to no other, so the team's rules decide who gets it
+like anything else (until it has a rule of its own, it follows the team's default). The admin's Who gets what
+grid leaves them out.
+
+- **Schedules.** Every day, every week (a weekday), every month (a day; a shorter month uses its last day), or
+  every fiscal quarter, half-year or year: on the last day of each period, or up to 180 days before or after
+  it. Times are Pacific (`America/Los_Angeles`), and DST is followed.
+- **The fiscal year.** Organization admins set the last day of their fiscal year on My Organization, under
+  Organization settings. SFLuv's is June 30 (a year starting July 1) until it is changed; it can be changed
+  but not removed. A day at the end of its month means the month's last day, so the quarters end on month
+  ends too. Changing it moves every fiscal reminder to match.
+- **Sending.** A leader-only job checks every minute (`StartCustomNotificationScheduler`). Each run is a
+  notice (with **Mark handled**) keyed by the reminder and the time it was due, so a retry never sends twice,
+  and its next time is worked out from now: a backend that was down across several runs sends one, not a
+  burst. Its Open link goes to My Team.
+- **Who can change them.** The team's lead and team admins, and the organization's admins. Each team has at
+  most 50.
+
+## Software vulnerabilities
+
+The **Software vulnerabilities** topic (`dev.vulnerability`, under Infrastructure) carries GitHub's open
+Dependabot alerts of high or critical severity across the organization's repositories. A leader-only job reads
+them hourly (`StartVulnerabilityWatch`):
+
+- One notification per package per manifest per repository, however many advisories it has. It names the
+  version that fixes all of them, when it was raised, and the day it must be fixed by, from the windows in
+  [DEPENDENCIES.md](DEPENDENCIES.md) (critical 7 days, high 30). It is urgent when critical or overdue, and its
+  Open link goes to the alert on GitHub.
+- It is retracted once GitHub stops reporting it, whether it was fixed or dismissed there. A failed read
+  retracts nothing.
+- It needs `GITHUB_ALERTS_TOKEN`. Until that is set the watch doesn't run, the boot log says so, and the hub
+  shows a warning to organization admins.
+
+## Team members leaving
+
+Nothing a team is given falls silent because somebody left. When a person comes off a team (taken off it,
+leaving it on My Team, or leaving or being removed from the organization), every rule that named them drops
+them, and a rule that named particular people and is left naming nobody goes to the team's lead, told the
+ways those people were (`reassignTeamRulesInTx`, recorded as updated by "left the team"). A lead who leaves
+hands the team to whoever joined it first after them, and the rules follow. The same fallback is applied
+again when a notification is delivered, in case somebody named is no longer reachable.
 
 ## In the app
 
@@ -116,6 +168,9 @@ stored messages for three days if the route stores it.
 ## Environment
 
 - **New:** `MAILGUN_WEBHOOK_SIGNING_KEY` (see above).
+- **New:** `GITHUB_ALERTS_TOKEN`, a token that can read the organization's Dependabot alerts (fine-grained,
+  "Dependabot alerts: read" on every repository; or classic with `security_events`), and optionally
+  `GITHUB_ALERTS_ORG` (defaults to `SFLuv`). See [Software vulnerabilities](#software-vulnerabilities).
 - **No longer read** (remove them from the deployment; the hub's teams replace each one):
   `AFFILIATE_ADMIN_EMAIL`, `PROPOSER_ADMIN_EMAIL`, `IMPROVER_ADMIN_EMAIL`, `SUPERVISOR_ADMIN_EMAIL`,
   `ISSUER_ADMIN_EMAIL`, `MERCHANT_ADMIN_EMAIL`, `WORKFLOW_ADMIN_EMAIL`, `BULLETIN_ALERT_EMAIL`,
@@ -136,6 +191,11 @@ stored messages for three days if the route stores it.
 3. Retire it with `a.notifications.Resolve(ctx, key, outcome)` wherever it gets decided.
 
 ## Data
+
+Migration 1.101 adds each organization's fiscal year end (`organizations.fiscal_year_end_month` and `_day`,
+set to June 30 for the house organization) and teams' reminders (`notification_team_custom`: label,
+details, schedule as JSON, paused, next and last run). Each reminder's route is an ordinary
+`notification_routes` row for its `custom.<id>` topic, and is deleted with it.
 
 Migration 1.88 adds each team's lead (`notification_teams.lead_user_id`), team admins
 (`notification_team_members.is_admin`), its group chats (`notification_team_chats`), its rules

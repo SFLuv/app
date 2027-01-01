@@ -36,6 +36,11 @@ const (
 	// handled", plus a reply link when there is somebody to reply to and an
 	// open link when there is somewhere to go.
 	InternalKindNotice = "notice"
+	// InternalKindVulnerability is a high or critical security alert on one
+	// of our dependencies, from GitHub. One button, Open, to the alert. No
+	// "mark handled": what clears it is fixing it, or dismissing it on GitHub
+	// with a reason, and the next check retracts it either way.
+	InternalKindVulnerability = "vulnerability"
 )
 
 // Resolutions: how an alert ended, kept on the history row.

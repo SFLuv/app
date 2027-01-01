@@ -35,9 +35,14 @@ type Organization struct {
 	// IsHouse marks SFLuv's own organization rather than a partner. It gates
 	// the administrative permission section, and replaces matching on the
 	// normalized name, which would have let a rename move admin powers.
-	IsHouse   bool      `json:"is_house"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	IsHouse bool `json:"is_house"`
+	// FiscalYearEnd is the last day of the organization's fiscal year, set by
+	// its admins. Fiscal schedules (custom notifications that repeat
+	// quarterly, twice a year or yearly) count from it. The house organization
+	// reads June 30 until its admins set another.
+	FiscalYearEnd *FiscalYearEnd `json:"fiscal_year_end"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 type OrganizationMember struct {

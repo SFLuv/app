@@ -3033,6 +3033,13 @@ var schemaMigrations = []SchemaMigration{
 			return migrateDisconnectUnapprovedAgents(ctx, pools)
 		},
 	},
+	{
+		Version:     "1.101",
+		Description: "organizations get a fiscal year end (the house organization's is June 30), and notification teams get custom notifications on their own schedule",
+		Apply: func(ctx context.Context, pools *MigrationPools, appLogger *logger.LogCloser) error {
+			return migrateTeamCustomNotifications(ctx, pools)
+		},
+	},
 }
 
 // migrateDisconnectUnapprovedAgents ends every agent connection made before the

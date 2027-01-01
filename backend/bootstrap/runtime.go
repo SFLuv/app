@@ -575,6 +575,10 @@ func NewServer(ctx context.Context, pools *DBPools, appLogger *logger.LogCloser)
 
 		notificationSvc.LogConfig(jobsCtx, appLogger)
 		notificationSvc.StartHousekeeping(jobsCtx)
+		// Teams' own reminders, sent when due; and GitHub's high and critical
+		// dependency alerts, checked hourly. Leader-only so each goes out once.
+		handlers.StartCustomNotificationScheduler(jobsCtx, a, appLogger)
+		handlers.StartVulnerabilityWatch(jobsCtx, notificationSvc, appLogger)
 		// Close "waiting on a decision" alerts that nothing will ever decide:
 		// improvers approved on sign-up, and per-user role requests whose
 		// organization was already decided. Idempotent, so running on every

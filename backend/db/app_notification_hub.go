@@ -334,7 +334,184 @@ func (a *AppDB) SetNotificationTeamMembers(
 	if err := setTeamLeadInTx(ctx, tx, teamId, ""); err != nil {
 		return false, err
 	}
+	if err := reassignTeamRulesInTx(ctx, tx, teamId); err != nil {
+		return false, err
+	}
 	return true, tx.Commit(ctx)
+}
+
+// LeaveNotificationTeam takes one person off a team, at their own request. A
+// lead who leaves hands the team to whoever was added first after them, and
+// whatever only they were given goes to the new lead. It reports false when
+// they were not on the team.
+func (a *AppDB) LeaveNotificationTeam(ctx context.Context, organizationId int64, teamId int64, userId string) (bool, error) {
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("error starting to leave team %d: %w", teamId, err)
+	}
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx, `
+		DELETE FROM notification_team_members m
+		USING notification_teams t
+		WHERE t.id = m.team_id AND t.organization_id = $1 AND m.team_id = $2 AND m.user_id = $3;
+	`, organizationId, teamId, userId)
+	if err != nil {
+		return false, fmt.Errorf("error leaving team %d: %w", teamId, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	if err := setTeamLeadInTx(ctx, tx, teamId, ""); err != nil {
+		return false, err
+	}
+	if err := reassignTeamRulesInTx(ctx, tx, teamId); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+// reassignTeamRulesInTx brings a team's rules up to date with who is on it.
+// Anybody a rule names who is no longer on the team, or no longer in its
+// organization, comes out of it. A rule that named particular people and is
+// left naming nobody goes to the team's lead instead, told the ways the people
+// it named were: a topic somebody was given never falls silent because they
+// left. A rule for everyone on the team needs nothing, and an empty team has
+// no lead to give anything to.
+func reassignTeamRulesInTx(ctx context.Context, tx pgx.Tx, teamId int64) error {
+	onTeam := map[string]bool{}
+	rows, err := tx.Query(ctx, `
+		SELECT m.user_id
+		FROM notification_team_members m
+		JOIN notification_teams t ON t.id = m.team_id
+		JOIN organization_members om ON om.user_id = m.user_id AND om.organization_id = t.organization_id
+		WHERE m.team_id = $1;
+	`, teamId)
+	if err != nil {
+		return fmt.Errorf("error loading the members of team %d: %w", teamId, err)
+	}
+	for rows.Next() {
+		var userId string
+		if err := rows.Scan(&userId); err != nil {
+			rows.Close()
+			return err
+		}
+		onTeam[userId] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	var lead string
+	if err := tx.QueryRow(ctx, `SELECT `+teamLeadSQL+` FROM notification_teams t WHERE t.id = $1;`, teamId).Scan(&lead); err != nil {
+		return fmt.Errorf("error loading the lead of team %d: %w", teamId, err)
+	}
+
+	type change struct {
+		topic string
+		raw   []byte
+	}
+	changes := []change{}
+	ruleRows, err := tx.Query(ctx, `
+		SELECT topic, destinations FROM notification_team_topic_routes WHERE team_id = $1 FOR UPDATE;
+	`, teamId)
+	if err != nil {
+		return fmt.Errorf("error loading the rules of team %d: %w", teamId, err)
+	}
+	for ruleRows.Next() {
+		var topic string
+		var raw []byte
+		if err := ruleRows.Scan(&topic, &raw); err != nil {
+			ruleRows.Close()
+			return err
+		}
+		rule, err := decodeTeamDestinations(raw)
+		if err != nil {
+			ruleRows.Close()
+			return fmt.Errorf("error reading the rule for %s on team %d: %w", topic, teamId, err)
+		}
+		kept, fallback := RuleAfterDepartures(rule, onTeam, lead)
+		if !fallback && len(kept.Members) == len(rule.Members) {
+			continue
+		}
+		encoded, err := json.Marshal(kept)
+		if err != nil {
+			ruleRows.Close()
+			return err
+		}
+		changes = append(changes, change{topic: topic, raw: encoded})
+	}
+	ruleRows.Close()
+	if err := ruleRows.Err(); err != nil {
+		return err
+	}
+
+	for _, c := range changes {
+		if _, err := tx.Exec(ctx, `
+			UPDATE notification_team_topic_routes
+			SET destinations = $3::jsonb, updated_at = NOW(), updated_by = 'left the team'
+			WHERE team_id = $1 AND topic = $2;
+		`, teamId, c.topic, string(c.raw)); err != nil {
+			return fmt.Errorf("error updating the rule for %s on team %d: %w", c.topic, teamId, err)
+		}
+	}
+	return nil
+}
+
+// RuleAfterDepartures is a rule with the people no longer on its team taken
+// out, and the lead put in their place when that leaves a rule for particular
+// people naming nobody. fallback reports that the lead was put in.
+func RuleAfterDepartures(rule structs.NotificationTeamDestinations, onTeam map[string]bool, lead string) (structs.NotificationTeamDestinations, bool) {
+	kept := rule
+	kept.Members = []structs.NotificationMemberDestination{}
+	push, email := false, false
+	for _, member := range rule.Members {
+		if onTeam[member.UserId] {
+			kept.Members = append(kept.Members, member)
+			continue
+		}
+		push = push || member.Push
+		email = email || member.Email
+	}
+	if rule.Everyone == nil && len(rule.Members) > 0 && len(kept.Members) == 0 && lead != "" && onTeam[lead] {
+		kept.Members = append(kept.Members, structs.NotificationMemberDestination{UserId: lead, Push: push, Email: email})
+		return kept, true
+	}
+	return kept, false
+}
+
+// reassignTeamsOfMemberTx runs reassignTeamRulesInTx on every team in an
+// organization that a person who just left it was on.
+func reassignTeamsOfMemberTx(ctx context.Context, tx pgx.Tx, organizationId int64, userId string) error {
+	rows, err := tx.Query(ctx, `
+		SELECT m.team_id
+		FROM notification_team_members m
+		JOIN notification_teams t ON t.id = m.team_id
+		WHERE t.organization_id = $1 AND m.user_id = $2;
+	`, organizationId, userId)
+	if err != nil {
+		return fmt.Errorf("error loading the teams %s was on: %w", userId, err)
+	}
+	teamIds := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		teamIds = append(teamIds, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range teamIds {
+		if err := reassignTeamRulesInTx(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // setTeamLeadInTx makes userId the lead, or with "" keeps the current lead if
@@ -697,6 +874,7 @@ func (a *AppDB) planForTeams(
 	type teamState struct {
 		name    string
 		address string
+		lead    string
 		members map[string]string // user id → email
 		order   []string
 		chats   map[int64]bool
@@ -706,7 +884,7 @@ func (a *AppDB) planForTeams(
 	order := []int64{}
 
 	rows, err := a.db.Query(ctx, `
-		SELECT t.id, t.name, t.email_address
+		SELECT t.id, t.name, t.email_address, `+teamLeadSQL+`
 		FROM notification_teams t
 		WHERE t.organization_id = $1 AND t.id = ANY($2::bigint[])
 		ORDER BY LOWER(t.name), t.id;
@@ -717,7 +895,7 @@ func (a *AppDB) planForTeams(
 	for rows.Next() {
 		var id int64
 		state := &teamState{members: map[string]string{}, chats: map[int64]bool{}, rules: map[string]structs.NotificationTeamDestinations{}}
-		if err := rows.Scan(&id, &state.name, &state.address); err != nil {
+		if err := rows.Scan(&id, &state.name, &state.address, &state.lead); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -827,10 +1005,10 @@ func (a *AppDB) planForTeams(
 		plan.Teams = append(plan.Teams, structs.NotificationDeliveryTeam{Id: teamId, Name: state.name})
 		rule := ResolveTeamRule(state.rules, topic, viaCatchAll)
 
-		deliver := func(userId string, push, email bool) {
+		deliver := func(userId string, push, email bool) bool {
 			address, onTeam := state.members[userId]
 			if !onTeam {
-				return
+				return false
 			}
 			if !seen[userId] {
 				seen[userId] = true
@@ -842,14 +1020,33 @@ func (a *AppDB) planForTeams(
 			if email {
 				addEmail(address)
 			}
+			return true
 		}
 		if rule.Everyone != nil {
 			for _, userId := range state.order {
 				deliver(userId, rule.Everyone.Push, rule.Everyone.Email)
 			}
 		}
+		reachedNamed := false
 		for _, member := range rule.Members {
-			deliver(member.UserId, member.Push, member.Email)
+			if deliver(member.UserId, member.Push, member.Email) {
+				reachedNamed = true
+			}
+		}
+		// The people a rule names have all left the team, and leaving did not
+		// get to rewrite the rule (they left the organization some way that
+		// does not pass through it): their lead gets it instead, as leaving
+		// would have arranged.
+		if rule.Everyone == nil && len(rule.Members) > 0 && !reachedNamed {
+			onTeam := map[string]bool{}
+			for userId := range state.members {
+				onTeam[userId] = true
+			}
+			if kept, fallback := RuleAfterDepartures(rule, onTeam, state.lead); fallback {
+				for _, member := range kept.Members {
+					deliver(member.UserId, member.Push, member.Email)
+				}
+			}
 		}
 		if rule.EmailAddress {
 			addEmail(state.address)
@@ -941,6 +1138,10 @@ func (a *AppDB) GetUserNotificationTeams(ctx context.Context, userId string) ([]
 		teams = append(teams, name)
 		for _, topic := range topics {
 			if topic == structs.NotificationTopicUnrouted {
+				continue
+			}
+			if _, custom := structs.CustomNotificationIdOfTopic(topic); custom {
+				setSeen[structs.NotificationSetTeam] = true
 				continue
 			}
 			if def, ok := structs.NotificationTopic(topic); ok {
