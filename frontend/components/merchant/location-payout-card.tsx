@@ -78,6 +78,9 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
   // even if the browser refused to open the tab for us.
   const [tosUrl, setTosUrl] = useState<string | null>(null)
   const [tosOpen, setTosOpen] = useState(false)
+  // Bridge's verification link, kept on the card once fetched so the merchant
+  // can reach the form even when the browser refused the tab.
+  const [kybLink, setKybLink] = useState<{ url: string; opened: boolean } | null>(null)
   const [unwrapDetail, setUnwrapDetail] = useState<Unwrap | null>(null)
 
   const [amountInput, setAmountInput] = useState("")
@@ -220,15 +223,34 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
 
   // --- actions ---------------------------------------------------------------
 
+  // The tab is opened on the click itself and sent to Bridge once the link
+  // arrives. Opening it after the request instead leaves it to the browser
+  // whether the click still counts, and Safari can silently refuse.
   const startKYB = async () => {
+    // No "noopener": it makes window.open return null, which hides a blocked
+    // tab. Clearing opener gives Bridge's page no handle on this one either.
+    const tab = window.open("", "_blank")
+    if (tab) {
+      tab.opener = null
+      tab.document.title = "Opening verification…"
+      tab.document.body.textContent = "Opening verification…"
+      tab.document.body.style.font = "16px system-ui, sans-serif"
+      tab.document.body.style.padding = "32px"
+    }
+    setKybLink(null)
     setBusy("kyb")
     try {
       const res = await authFetch("/merchant/payout/kyb-link", { method: "POST" })
       const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string }
       if (!res.ok || !body.url) throw new Error(body.error || "Could not start verification")
-      window.open(body.url, "_blank", "noopener")
-      toast({ title: "Verification opened in a new tab", description: "Come back here when you're done — this page will update.", variant: "info" })
+      const opened = tab !== null && !tab.closed
+      if (opened) tab.location.replace(body.url)
+      setKybLink({ url: body.url, opened })
+      if (opened) {
+        toast({ title: "Verification opened in a new tab", description: "Come back here when you're done — this page will update.", variant: "info" })
+      }
     } catch (error) {
+      tab?.close()
       toast({ title: "Couldn't start verification", description: error instanceof Error ? error.message : undefined, variant: "destructive" })
     } finally {
       setBusy("")
@@ -715,6 +737,20 @@ export function LocationPayoutCard({ location, onUnwrapped }: LocationPayoutCard
               </Button>
             )}
           </div>
+          {kybLink && !underReview && !awaitingOwners && (
+            <p className="text-sm" role="status">
+              {kybLink.opened ? "Don't see the new tab? " : "Your browser didn't open the new tab. Use this link instead: "}
+              <a
+                href={kybLink.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 underline underline-offset-4"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Open verification
+              </a>
+            </p>
+          )}
           {status.production === false && <p className="text-[11px] text-muted-foreground">Sandbox mode — no real bank activity.</p>}
         </div>
         {termsDialog}
