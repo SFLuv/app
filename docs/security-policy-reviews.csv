@@ -1,0 +1,4 @@
+Date,Reviewed by (role),Status,Changes
+2026-12-15,Dev lead,Reviewed,First version
+2026-12-17,Dev lead,Awaiting team review,"Content policy added; backup, DNS and vendor sections filled in; local development moved to made-up data; dependency update routine added"
+2026-12-31,Dev lead,Awaiting team review,"Patching brought up to date after the December dependency updates: the quarterly update routine, and where each repository's updates stand"
